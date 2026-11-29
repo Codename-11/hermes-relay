@@ -233,6 +233,11 @@ class GatewayFixture:
             result = self._session_snapshot(include_stored=True)
             result["message_count"] = len(self._history_rows)
             result["messages"] = [] if params.get("omit_messages") else list(self._history_rows)
+            if self.scenario.resume_lazy:
+                # Cold resume defers agent construction: upstream acknowledges
+                # first with a lazy marker and the exact-session readiness edge
+                # is only published after the deferred build finishes.
+                result["info"]["lazy"] = True
             if self._clarify is not None or self._native_request is not None:
                 self._clarify_owner = socket, connection
         elif method == "session.activate":
@@ -309,6 +314,14 @@ class GatewayFixture:
             await self._rpc_error(socket, request_id, -32601, f"Method not found: {method}")
             return
         await self._rpc_result(socket, request_id, result)
+        if method == "session.resume" and self.scenario.resume_lazy:
+            # Deterministic ordering: the deferred constructor's readiness edge
+            # follows the lazy resume acknowledgement on the same socket.
+            await self._send_event(
+                socket, connection, "session.info",
+                {"model": "fixture", "provider": "fixture", "running": False},
+                self.scenario.live_session_id,
+            )
 
     def _session_snapshot(self, *, include_stored: bool) -> dict[str, Any]:
         snapshot: dict[str, Any] = {
