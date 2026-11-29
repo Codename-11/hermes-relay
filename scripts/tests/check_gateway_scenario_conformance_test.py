@@ -101,14 +101,14 @@ def _(rid, params):
     lazy = bool(params.get("lazy"))
     close_on_disconnect = bool(params.get("close_on_disconnect"))
     include_ancestors = not lazy
-    found = db.get_session(target)
+    found = persistence.sessions.get(target)
     if not found:
         return _err(rid, 4007, "session not found")
     try:
         db.assert_resume_safe(target)
     except TooLarge:
         return _err(rid, 4130, "too large")
-    target = db.resolve_resume_session_id(target)
+    target = persistence.lineage.resolve_resume_target(target)
     live = _find_live_session_by_key(target)
     if live:
         payload = _live_session_payload(*live)
