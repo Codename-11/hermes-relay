@@ -1815,9 +1815,13 @@ class ChatViewModel : ViewModel() {
                         ?.let(_transientNotice::tryEmit)
                     if (!isDeferredConfigResult(result)) {
                         gateway.modelOptions().onSuccess {
+                            // The catalog is the PICKER MENU source only: its
+                            // currentModel is the profile-level default, not
+                            // the session-scoped model a config.set just
+                            // applied. Writing it into the identity slot here
+                            // repaints the strip/picker with the profile model
+                            // right after a successful switch.
                             _modelProviders.value = it.providers
-                            _gatewayCurrentModel.value = it.currentModel
-                            _gatewayCurrentProvider.value = it.currentProvider
                         }
                     }
                 },
@@ -1885,9 +1889,13 @@ class ChatViewModel : ViewModel() {
                         ?.let(_transientNotice::tryEmit)
                     if (!isDeferredConfigResult(result)) {
                         gateway.modelOptions().onSuccess {
+                            // The catalog is the PICKER MENU source only: its
+                            // currentModel is the profile-level default, not
+                            // the session-scoped model a config.set just
+                            // applied. Writing it into the identity slot here
+                            // repaints the strip/picker with the profile model
+                            // right after a successful switch.
                             _modelProviders.value = it.providers
-                            _gatewayCurrentModel.value = it.currentModel
-                            _gatewayCurrentProvider.value = it.currentProvider
                         }
                     }
                 },
@@ -2212,9 +2220,8 @@ class ChatViewModel : ViewModel() {
         if (refreshModelOptions) {
             viewModelScope.launch {
                 gateway.modelOptions().onSuccess {
+                    // Catalog refresh feeds the picker menu only; see above.
                     _modelProviders.value = it.providers
-                    _gatewayCurrentModel.value = it.currentModel
-                    _gatewayCurrentProvider.value = it.currentProvider
                 }
             }
         }
@@ -5368,6 +5375,7 @@ class ChatViewModel : ViewModel() {
         handler.clearSessions()
         cachedSessions?.let(handler::updateSessions)
         handler.setSessionId(sessionId)
+        gatewayClient?.bindIdentityDisplaySession(sessionId)
         publishQueuedMessages()
         selectBackgroundProcessSession(sessionId, contextKey)
         if (sessionId != null) {
@@ -6263,17 +6271,35 @@ class ChatViewModel : ViewModel() {
         reapplyConversationTransportAffinity()
 
         handler.setSessionId(sessionId)
+        gatewayClient?.bindIdentityDisplaySession(sessionId)
         publishQueuedMessages()
-        if (streamingEndpoint != "gateway") {
-            val session = handler.sessions.value.firstOrNull { it.sessionId == sessionId }
-            if (session?.hasModelConfig == true && !session.model.isNullOrBlank()) {
-                _selectedModelOverride.value = session.model
-                _selectedProviderOverride.value = _modelProviders.value
-                    .singleOrNull { session.model in it.models }
-                    ?.slug
-            } else {
-                _selectedModelOverride.value = null
-                _selectedProviderOverride.value = null
+        // Rebind the displayed model to the session being opened. On the
+        // gateway the previous session's identity (and any pick made there)
+        // would otherwise keep shadowing the new session in the picker,
+        // header and status strip until its own `session.info` arrives on
+        // the next turn. Seed the override from the session row's recorded
+        // model, or clear it — together with the stale gateway identity on
+        // the gateway path — so the resolver falls through to this session's
+        // persisted row until fresh identity arrives.
+        val session = handler.sessions.value.firstOrNull { it.sessionId == sessionId }
+        if (session?.hasModelConfig == true && !session.model.isNullOrBlank()) {
+            _selectedModelOverride.value = session.model
+            _selectedProviderOverride.value = _modelProviders.value
+                .singleOrNull { session.model in it.models }
+                ?.slug
+            // The status strip reads the gateway identity slot directly; seed
+            // it with the opened session's recorded model too, or it keeps
+            // showing the previous conversation's model until session.info.
+            if (streamingEndpoint == "gateway") {
+                _gatewayCurrentModel.value = session.model
+                _gatewayCurrentProvider.value = _selectedProviderOverride.value.orEmpty()
+            }
+        } else {
+            _selectedModelOverride.value = null
+            _selectedProviderOverride.value = null
+            if (streamingEndpoint == "gateway") {
+                _gatewayCurrentModel.value = ""
+                _gatewayCurrentProvider.value = ""
             }
         }
         selectBackgroundProcessSession(sessionId)
