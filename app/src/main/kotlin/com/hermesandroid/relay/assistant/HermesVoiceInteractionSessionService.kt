@@ -420,6 +420,9 @@ private class HermesVoiceInteractionSession(
             AssistantMicAction.Stop -> activationId?.let {
                 AssistantSessionProtocol.stopListening(service, it)
             }
+            AssistantMicAction.Interrupt -> activationId?.let {
+                AssistantSessionProtocol.interruptSpeaking(service, it)
+            }
             AssistantMicAction.Disabled -> Unit
         }
     }
@@ -888,6 +891,7 @@ private fun AssistantMicButton(
 ) {
     val action = assistantMicAction(phase)
     val listening = action == AssistantMicAction.Stop
+    val stopIcon = listening || action == AssistantMicAction.Interrupt
     IconButton(
         onClick = onClick,
         enabled = action != AssistantMicAction.Disabled,
@@ -900,10 +904,13 @@ private fun AssistantMicButton(
             ),
     ) {
         Icon(
-            imageVector = if (listening) Icons.Filled.Stop else Icons.Filled.Mic,
+            imageVector = if (stopIcon) Icons.Filled.Stop else Icons.Filled.Mic,
             contentDescription = stringResource(
-                if (listening) R.string.assistant_session_stop_listening
-                else R.string.assistant_session_start_listening
+                when (action) {
+                    AssistantMicAction.Stop -> R.string.assistant_session_stop_listening
+                    AssistantMicAction.Interrupt -> R.string.assistant_session_stop_speaking
+                    else -> R.string.assistant_session_start_listening
+                }
             ),
             tint = if (listening) MaterialTheme.colorScheme.onPrimary
             else MaterialTheme.colorScheme.onPrimaryContainer,
