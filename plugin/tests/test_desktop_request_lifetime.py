@@ -32,10 +32,10 @@ class Socket:
             raise ConnectionError("socket closed")
 
 
-async def register(handler: desktop.DesktopHandler, ws: Socket, name: str) -> None:
+async def register(handler: desktop.DesktopHandler, ws: Socket, name: str, tool: str = "desktop_powershell") -> None:
     await handler.handle(ws, {
         "type": "desktop.status",
-        "payload": {"host": name, "advertised_tools": ["desktop_powershell"]},
+        "payload": {"host": name, "advertised_tools": [tool]},
     })
 
 
@@ -137,6 +137,28 @@ class DesktopRequestLifetimeTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.handler.recent_commands[0].decision, "executed")
         self.assertFalse(self.handler.pending)
 
+    async def test_usb_and_adb_outlive_ordinary_wait_and_accept_timely_response(self) -> None:
+        for method in ("desktop_usb_devices", "desktop_usb_run", "desktop_adb_devices", "desktop_adb_shell"):
+            with self.subTest(method=method):
+                target = Socket()
+                handler = desktop.DesktopHandler()
+                await register(handler, target, "target", method)
+                with patch.object(desktop, "RESPONSE_TIMEOUT", 0.01), patch.object(desktop, "ADB_RESPONSE_TIMEOUT", 0.2):
+                    task = asyncio.create_task(handler.handle_command(method, {}, device="target"))
+                    try:
+                        await asyncio.wait_for(target.command_sent.wait(), timeout=1)
+                        await asyncio.sleep(0.03)
+                        self.assertFalse(task.done(), "USB/ADB must outwait the ordinary budget")
+                        request_id = target.sent[0]["payload"]["request_id"]
+                        await handler.handle_response(target, response(request_id))
+                        self.assertEqual((await task)["result"], "late")
+                        self.assertEqual(len(target.sent), 1, "a timely response must not send cancellation")
+                        self.assertEqual(handler.recent_commands[0].decision, "executed")
+                    finally:
+                        if not task.done():
+                            task.cancel()
+                        await asyncio.gather(task, return_exceptions=True)
+
 
 class DesktopHttpBudgetTests(unittest.TestCase):
     def test_default_and_special_budgets(self) -> None:
@@ -159,6 +181,14 @@ class DesktopHttpBudgetTests(unittest.TestCase):
             self.assertEqual(post.call_args.kwargs["timeout"], 190)
             desktop_tool.desktop_adb_devices()
             self.assertEqual(post.call_args.kwargs["timeout"], 310)
+            desktop_tool.desktop_usb_devices()
+            self.assertEqual(post.call_args.kwargs["timeout"], 310)
+            desktop_tool.desktop_usb_run("fixture-usb", timeout=120)
+            self.assertEqual(post.call_args.kwargs["timeout"], 310)
+            self.assertEqual(post.call_args.kwargs["json"]["timeout"], 120)
+            desktop_tool.desktop_adb_shell("fixture-serial", "fixture-command", timeout=120)
+            self.assertEqual(post.call_args.kwargs["timeout"], 310)
+            self.assertEqual(post.call_args.kwargs["json"]["timeout"], 120)
             with patch.dict(os.environ, {"DESKTOP_TOOL_TIMEOUT": "2"}):
                 desktop_tool.desktop_powershell("Write-Output fixture")
                 self.assertEqual(post.call_args.kwargs["timeout"], 2)

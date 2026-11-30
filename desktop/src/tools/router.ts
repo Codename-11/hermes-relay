@@ -155,6 +155,9 @@ const HANDLER_TIMEOUT_MS = 170_000
  * visible local prompt, so they get a longer deadline without changing the
  * existing desktop tool latency contract. */
 const COMPUTER_USE_HANDLER_TIMEOUT_MS = 180_000
+/** USB/ADB allow 120s approval plus up to 120s execution. Stay below the
+ * Relay's 300s response wait and the HTTP wrapper's 310s wait. */
+const USB_ADB_HANDLER_TIMEOUT_MS = 290_000
 
 function isToolCallPayload(x: unknown): x is ToolCallPayload {
   if (!x || typeof x !== 'object') {
@@ -504,9 +507,11 @@ export class DesktopToolRouter {
 
     const controller = new AbortController()
     this.inFlight.set(request_id, controller)
-    const timeoutMs = tool.startsWith('desktop_computer_') || tool.startsWith('desktop_adb_') || tool.startsWith('desktop_usb_')
-      ? COMPUTER_USE_HANDLER_TIMEOUT_MS
-      : HANDLER_TIMEOUT_MS
+    const timeoutMs = tool.startsWith('desktop_adb_') || tool.startsWith('desktop_usb_')
+      ? USB_ADB_HANDLER_TIMEOUT_MS
+      : tool.startsWith('desktop_computer_')
+        ? COMPUTER_USE_HANDLER_TIMEOUT_MS
+        : HANDLER_TIMEOUT_MS
     const timeoutTimer = setTimeout(() => {
       controller.abort()
     }, timeoutMs)

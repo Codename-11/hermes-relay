@@ -3,7 +3,7 @@ import { spawn } from 'node:child_process'
 import { EventEmitter } from 'node:events'
 import { access, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { setTimeout as delay } from 'node:timers/promises'
 import test from 'node:test'
@@ -266,3 +266,118 @@ test('active native grant and patch readline prompts close on abort without answ
     assert.match(decision.reason, /cancel/i)
   }
 })
+
+for (const canceled of [false, true]) {
+test(`active patch editor preserves its unsaved buffer until exit (canceled=${canceled})`, async () => {
+  await fixture(async dir => {
+    const source = join(dir, 'source.txt')
+    const release = join(dir, 'close-editor')
+    const probe = join(dir, 'probe-editor')
+    const editorState = join(dir, 'editor.json')
+    const editor = join(dir, 'editor.mjs')
+    const patch = '--- a/source.txt\n+++ b/source.txt\n@@ -1 +1 @@\n-old\n+new'
+    await writeFile(source, 'old\n')
+    // A real editor process keeps an unsaved buffer in memory until asked to
+    // save and close. Files are only synchronization at the editor boundary.
+    await writeFile(editor, `
+      import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+      const file = process.argv[2];
+      const buffer = readFileSync(file, 'utf8').replace('+new', '+edited');
+      writeFileSync(${JSON.stringify(editorState)}, JSON.stringify({ pid: process.pid, file }));
+      const timer = setInterval(() => {
+        if (existsSync(${JSON.stringify(probe)})) writeFileSync(${JSON.stringify(probe + '.ack')}, buffer);
+        if (existsSync(${JSON.stringify(release)})) {
+          writeFileSync(file, buffer);
+          clearInterval(timer);
+        }
+      }, 10);
+      setTimeout(() => process.exit(2), 15000).unref();
+    `)
+    const code = `
+      import { EventEmitter } from 'node:events';
+      import { DesktopToolRouter } from './src/tools/router.ts';
+      import { patchHandler } from './src/tools/handlers/fs.ts';
+      class Transport extends EventEmitter {
+        onChannel(_channel, listener) { this.listener = listener; }
+        sendChannel(_channel, type, payload) {
+          if (type === 'desktop.response') process.send({ type: 'response', payload });
+        }
+      }
+      const transport = new Transport();
+      const router = new DesktopToolRouter({ consentGranted: true, interactive: true,
+        handlers: { desktop_patch: async (args, ctx) => {
+          try { return await patchHandler(args, ctx); }
+          finally { process.send({ type: 'settled' }); }
+        } }
+      });
+      router.attach(transport);
+      process.on('message', message => {
+        if (message === 'cancel') transport.listener('desktop.cancel', { request_id: 'editing' });
+        if (message === 'finish') { router.detach(); process.stdin.destroy(); process.disconnect(); }
+      });
+      transport.listener('desktop.command', { request_id: 'editing', tool: 'desktop_patch',
+        args: { path: ${JSON.stringify(source)}, patch: ${JSON.stringify(patch)} } });
+    `
+    const child = spawn(process.execPath, ['--import', 'tsx', '--input-type=module', '--eval', code], {
+      cwd: fileURLToPath(new URL('../', import.meta.url)),
+      env: { ...process.env, HOME: dir, USERPROFILE: dir, TMP: dir, TEMP: dir, TMPDIR: dir,
+        VISUAL: `"${process.execPath}" "${editor}"` },
+      stdio: ['pipe', 'pipe', 'pipe', 'ipc']
+    })
+    const messages: Array<{ type: string; payload?: ToolResponsePayload }> = []
+    let prompts = ''
+    child.stderr.on('data', chunk => { prompts += String(chunk) })
+    child.stdout.resume()
+    child.on('message', message => messages.push(message as typeof messages[number]))
+    const closed = new Promise<number | null>((resolve, reject) => {
+      child.once('error', reject)
+      child.once('close', resolve)
+    })
+    const guard = setTimeout(() => child.kill(), 10_000)
+    async function until(check: () => boolean | Promise<boolean>): Promise<void> {
+      for (let attempt = 0; attempt < 300; attempt++) {
+        if (await check()) return
+        await delay(10)
+      }
+      throw new Error(`editor fixture did not reach expected state: ${prompts}`)
+    }
+    const exists = (path: string) => access(path).then(() => true, () => false)
+    try {
+      await until(() => prompts.includes('Apply patch?'))
+      child.stdin.write('e\n')
+      await until(() => exists(editorState))
+      const state = JSON.parse(await readFile(editorState, 'utf8')) as { pid: number; file: string }
+      if (canceled) {
+        child.send('cancel')
+        await until(() => messages.some(message => message.type === 'response'))
+        assert.equal(messages.find(message => message.type === 'response')?.payload?.ok, false)
+      }
+      await writeFile(probe, '')
+      await until(() => exists(probe + '.ack'))
+      assert.match(await readFile(probe + '.ack', 'utf8'), /\+edited/)
+      process.kill(state.pid, 0)
+      assert.equal(await readFile(state.file, 'utf8'), patch, 'the unsaved editor buffer still has its temporary file')
+      assert.equal(await readFile(source, 'utf8'), 'old\n')
+      assert.equal(messages.some(message => message.type === 'settled'), false)
+      assert.equal(prompts.includes('\x1b[?2004h'), false, 'approval must not restore terminal state while the editor owns it')
+
+      await writeFile(release, '')
+      await until(() => messages.some(message => message.type === 'settled'))
+      await assert.rejects(access(dirname(state.file)), /ENOENT/)
+      await until(() => messages.some(message => message.type === 'response'))
+      assert.equal(await readFile(source, 'utf8'), canceled ? 'old\n' : 'edited\n', 'only an active request may apply the saved editor buffer')
+      assert.equal(messages.filter(message => message.type === 'response').length, 1)
+      assert.equal(messages.find(message => message.type === 'response')?.payload?.ok, !canceled)
+      assert.ok(prompts.includes('\x1b[?2004h'), 'approval restores terminal state only after editor exit')
+      child.send('finish')
+      assert.equal(await closed, 0)
+    } finally {
+      await writeFile(release, '')
+      if (child.connected) { child.send('cancel'); child.send('finish') }
+      await closed
+      clearTimeout(guard)
+      child.stdin.destroy()
+    }
+  })
+})
+}

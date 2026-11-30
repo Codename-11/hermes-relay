@@ -641,7 +641,7 @@ class DesktopHandler:
 
         timeout = (
             ADB_RESPONSE_TIMEOUT
-            if method.startswith("desktop_adb_")
+            if method.startswith(("desktop_adb_", "desktop_usb_"))
             else COMPUTER_USE_RESPONSE_TIMEOUT
             if method.startswith("desktop_computer_")
             else RESPONSE_TIMEOUT

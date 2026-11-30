@@ -476,7 +476,7 @@ def desktop_usb_run(
 
 
 def _adb_http_timeout(operation_timeout: int = 30) -> float:
-    """Outwait Relay's existing 300s ADB budget, including local approval."""
+    """Outwait Relay's 300s USB/ADB budget, including local approval."""
     return max(_timeout(), 310.0)
 
 

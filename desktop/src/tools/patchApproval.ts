@@ -121,7 +121,10 @@ async function editInEditor(patch: string, signal?: AbortSignal): Promise<string
       throw new Error('editor detection returned an empty command')
     }
     await new Promise<void>((resolve, reject) => {
-      const child = spawn(cmd, rest, { stdio: 'inherit', signal })
+      // The router can retire the request while the user is still editing.
+      // Keep the editor, its TTY and temporary file until normal exit so an
+      // abort cannot discard an unsaved buffer. The check below prevents apply.
+      const child = spawn(cmd, rest, { stdio: 'inherit' })
       child.once('error', e => reject(new Error(`editor spawn failed: ${e.message}`)))
       child.once('close', () => resolve())
     })

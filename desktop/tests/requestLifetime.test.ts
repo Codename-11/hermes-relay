@@ -163,14 +163,14 @@ test('the 170-second deadline replies once even when the handler ignores abort a
   assert.equal(transport.responses.length, 1)
 })
 
-test('device requests retain their existing 180-second deadline', async t => {
+test('computer-use requests retain their existing 180-second deadline', async t => {
   const pending = deferred<string>()
   let signal!: AbortSignal
   t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] })
   const { transport } = await harness(t, {
-    desktop_adb_devices: async (_args, ctx) => { signal = ctx.abortSignal; return pending.promise }
+    desktop_computer_grant_request: async (_args, ctx) => { signal = ctx.abortSignal; return pending.promise }
   })
-  transport.command('device-request', 'desktop_adb_devices')
+  transport.command('device-request', 'desktop_computer_grant_request')
   t.mock.timers.tick(170_000)
   await nextTurn()
   assert.equal(signal.aborted, false)
@@ -185,6 +185,55 @@ test('device requests retain their existing 180-second deadline', async t => {
   await nextTurn()
   assert.equal(transport.responses.length, 1)
 })
+
+for (const tool of ['desktop_usb_run', 'desktop_adb_shell']) {
+  test(`${tool} allows a 120-second approval followed by 120-second execution`, async t => {
+    let signal!: AbortSignal
+    let started = false
+    t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] })
+    const { transport } = await harness(t, {
+      [tool]: async (_args, ctx) => {
+        signal = ctx.abortSignal
+        await new Promise(resolve => setTimeout(resolve, 120_000))
+        ctx.abortSignal.throwIfAborted()
+        started = true
+        await new Promise(resolve => setTimeout(resolve, 120_000))
+        ctx.abortSignal.throwIfAborted()
+        return 'completed'
+      }
+    })
+    transport.command('long-device-request', tool)
+    t.mock.timers.tick(120_000)
+    await nextTurn()
+    assert.equal(started, true)
+    t.mock.timers.tick(120_000)
+    await nextTurn()
+    assert.equal(signal.aborted, false)
+    assert.deepEqual(transport.responses, [{ request_id: 'long-device-request', ok: true, result: 'completed' }])
+  })
+
+  test(`${tool} retires at 290 seconds and ignores late completion`, async t => {
+    const pending = deferred<string>()
+    let signal!: AbortSignal
+    t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] })
+    const { transport } = await harness(t, {
+      [tool]: async (_args, ctx) => { signal = ctx.abortSignal; return pending.promise }
+    })
+    transport.command('device-deadline', tool)
+    t.mock.timers.tick(289_999)
+    await nextTurn()
+    assert.equal(signal.aborted, false)
+    assert.deepEqual(transport.responses, [])
+    t.mock.timers.tick(1)
+    await nextTurn()
+    assert.equal(signal.aborted, true)
+    assert.equal(transport.responses.length, 1)
+    assert.equal(transport.responses[0]?.ok, false)
+    pending.resolve('late device result')
+    await nextTurn()
+    assert.equal(transport.responses.length, 1)
+  })
+}
 
 test('desktop.cancel cancels only its matching request and leaves its neighbor running', async t => {
   const first = deferred<string>()
