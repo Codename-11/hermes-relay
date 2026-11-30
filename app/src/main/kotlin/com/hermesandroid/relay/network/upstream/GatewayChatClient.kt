@@ -323,6 +323,24 @@ class GatewayChatClient(
     val serverModelIdentity: StateFlow<GatewayModelIdentity?> = _serverModelIdentity.asStateFlow()
 
     /**
+     * The durable session whose model identity should be displayed. When set,
+     * `session.info` identity snapshots for OTHER sessions (e.g. a prewarm
+     * resume whose deferred agent finished attaching after the user already
+     * opened a different conversation) must not repaint the picker, header or
+     * status strip with a model the displayed session does not use.
+     */
+    private var identityDisplayStoredId: String? = null
+
+    /**
+     * Bind which session's identity is displayed. Pass the durable id of the
+     * conversation the user opened, or null to revert to apply-all (draft /
+     * fresh connection).
+     */
+    fun bindIdentityDisplaySession(storedId: String?) {
+        identityDisplayStoredId = storedId?.takeIf { it.isNotBlank() }
+    }
+
+    /**
      * Active reasoning EFFORT from `session.info` (string; "" when reasoning is
      * disabled). The reasoning DISPLAY mode is NOT on session.info — it stays a
      * `config.get reasoning` concern ([getReasoningSettings]). Only ever set to a
@@ -912,6 +930,7 @@ class GatewayChatClient(
         lazyLiveSessions.clear()
         readyLiveSessions.clear()
         cancelledTurnDrain = null
+        identityDisplayStoredId = null
         _serverTools.value = null
     }
 
@@ -4232,10 +4251,20 @@ class GatewayChatClient(
         if (type == "session.info" &&
             (eventSessionId == null || eventSessionId == liveSessionId)
         ) {
+            // A session the user has navigated away from can publish a late
+            // identity snapshot (its deferred agent finished attaching after
+            // the switch). Repainting the displayed model from it would show
+            // the previous conversation's model until the next turn, so
+            // identity application is scoped to the displayed session. The
+            // event id is a LIVE runtime id, so resolve it through this
+            // client's live/stored binding before comparing.
+            val identityOwned = identityDisplayStoredId == null ||
+                eventSessionId == null ||
+                (eventSessionId == liveSessionId && storedSessionId == identityDisplayStoredId)
             // Connection-level session info (model / provider / effort / persona /
             // yolo / fast / usage) — shared with the session.resume result via
             // applySessionInfo so both paths stay in lockstep.
-            payload?.let { applySessionInfo(it) }
+            if (identityOwned) payload?.let { applySessionInfo(it) }
             val ownedTurn = activeTurn
             if (!eventSessionId.isNullOrBlank() &&
                 eventSessionId == liveSessionId &&

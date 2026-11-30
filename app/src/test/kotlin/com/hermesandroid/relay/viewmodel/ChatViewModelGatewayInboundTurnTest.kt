@@ -2060,6 +2060,63 @@ class ChatViewModelGatewayInboundTurnTest {
     }
 
     @Test
+    fun switchSessionRebindsStaleGatewayModelIdentityToOpenedSession() {
+        // The previous chat's pick is still on display when the user opens a
+        // different idle conversation: the gateway identity slot and pending
+        // override shadow the opened session's own recorded model until its
+        // next session.info arrives. The switch must rebind immediately.
+        viewModel.selectModel("glm-5.3-flash", "zai")
+        gatewayHarness.awaitRpc("config.set")
+        assertEquals("glm-5.3-flash", viewModel.selectedModelOverride.value)
+
+        handler.updateSessions(
+            listOf(
+                SessionItem(
+                    id = "chat-glm",
+                    title = "Glm chat",
+                    model = "glm-5.3-flash",
+                    hasModelConfig = true,
+                ),
+                SessionItem(
+                    id = "chat-minimax",
+                    title = "Minimax chat",
+                    model = "MiniMax-M3.1-Flash",
+                    hasModelConfig = true,
+                ),
+            ),
+        )
+
+        viewModel.switchSession("chat-minimax")
+        awaitCondition { handler.currentSessionId.value == "chat-minimax" }
+        assertEquals("MiniMax-M3.1-Flash", viewModel.selectedModelOverride.value)
+        // The status strip consumes the gateway identity slot directly, so it
+        // must follow the opened session too instead of the previous chat.
+        assertEquals("MiniMax-M3.1-Flash", viewModel.gatewayCurrentModel.value)
+
+        // A late identity snapshot for the session the user navigated away
+        // from (its lazy agent finished attaching after the switch) must not
+        // repaint the displayed model.
+        serverWs.send(gatewayHarness.eventFrame("session.info", buildJsonObject {
+            put("model", "glm-5.3-flash")
+            put("provider", "zai")
+            put("running", false)
+        }, "live-resumed"))
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals("MiniMax-M3.1-Flash", viewModel.gatewayCurrentModel.value)
+        assertEquals("MiniMax-M3.1-Flash", viewModel.selectedModelOverride.value)
+
+        // Without a recorded model on the target row, both the pick and the
+        // previous session's gateway identity are cleared instead of leaking.
+        handler.updateSessions(
+            listOf(SessionItem(id = "chat-plain", title = "Plain chat", isActive = true)),
+        )
+        viewModel.switchSession("chat-plain")
+        awaitCondition { handler.currentSessionId.value == "chat-plain" }
+        assertNull(viewModel.selectedModelOverride.value)
+        assertEquals("", viewModel.gatewayCurrentModel.value)
+    }
+
+    @Test
     fun freshChatRiskyModelCreatesDefaultSessionBeforeConfirmationPreflight() {
         handler.setSessionId(null)
         gatewayClient.clearSession()
