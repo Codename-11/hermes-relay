@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 
 ## [Unreleased]
 
+### Fixed
+
+- Model selection on a freshly resumed conversation now waits for the deferred agent build to finish before sending the chosen model, so the pick is no longer overwritten by the previously configured model when the session reports `lazy` on resume.
+
 ## [Android 1.19.0] - 2026-10-20
 
 ### Added

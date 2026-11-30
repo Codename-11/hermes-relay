@@ -87,6 +87,7 @@ the upstream contract identifiers it depends on.
 | Scenario | Contract exercised |
 |---|---|
 | `initial_history_bind` | Durable, profile-scoped history is already available when the client resumes and first binds its rendered transcript |
+| `cold_resume_readiness` | A cold resume acknowledges `info.lazy` before its deferred agent build, and the exact-session `session.info` readiness edge follows the acknowledgement |
 | `ordinary_turn` | Normal message start, deltas, completion, and persisted history |
 | `quiet_turn_recovery` | Quiet tool and provider waits retain the local stream; a subsequent unsolicited turn missing its final frame settles from exact server state and HTTP history |
 | `notification_terminal_outcomes` | Successful, failed, and interrupted terminal envelopes remain distinguishable for detached-turn alerts |
