@@ -625,7 +625,6 @@ data class RestoredAssistantActivation(
 internal enum class AssistantMicAction {
     Start,
     Stop,
-    /** Stop the spoken reply and return to Idle without opening the microphone. */
     Interrupt,
     Disabled,
 }
@@ -637,18 +636,18 @@ internal fun assistantMicAction(phase: AssistantSessionPhase): AssistantMicActio
     else -> AssistantMicAction.Disabled
 }
 
+internal fun assistantMicTapAction(
+    shown: AssistantMicAction,
+    currentPhase: AssistantSessionPhase,
+): AssistantMicAction =
+    if (assistantMicAction(currentPhase) == shown) shown else AssistantMicAction.Disabled
+
 internal enum class AssistantSpeechInterruption {
-    /** The reply already ended or voice mode closed; leave state untouched. */
     None,
     Interrupt,
-    /** Continuous mode: same pause semantics as the full voice mic button. */
     PauseContinuous,
 }
 
-/**
- * Re-checked in the app process when the interrupt broadcast arrives. The
- * session UI's Speaking snapshot can be stale if the reply finished first.
- */
 internal fun assistantSpeechInterruption(state: VoiceUiState): AssistantSpeechInterruption = when {
     !state.voiceMode || state.state != VoiceState.Speaking -> AssistantSpeechInterruption.None
     state.interactionMode == InteractionMode.Continuous -> AssistantSpeechInterruption.PauseContinuous

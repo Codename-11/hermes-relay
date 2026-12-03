@@ -415,6 +415,45 @@ class AssistantSessionProtocolTest {
     }
 
     @Test
+    fun micTap_usesTheShownActionAndIgnoresStaleTaps() {
+        // Normal taps: the live phase still matches the shown action.
+        assertEquals(
+            AssistantMicAction.Interrupt,
+            assistantMicTapAction(AssistantMicAction.Interrupt, AssistantSessionPhase.Speaking),
+        )
+        assertEquals(
+            AssistantMicAction.Start,
+            assistantMicTapAction(AssistantMicAction.Start, AssistantSessionPhase.Idle),
+        )
+        assertEquals(
+            AssistantMicAction.Stop,
+            assistantMicTapAction(AssistantMicAction.Stop, AssistantSessionPhase.Listening),
+        )
+        // The reply ended before the button redrew: a tap on the visible Stop
+        // must not start listening.
+        assertEquals(
+            AssistantMicAction.Disabled,
+            assistantMicTapAction(AssistantMicAction.Interrupt, AssistantSessionPhase.Idle),
+        )
+        // Capture ended before the button redrew: a tap on Stop must not
+        // start a new capture.
+        assertEquals(
+            AssistantMicAction.Disabled,
+            assistantMicTapAction(AssistantMicAction.Stop, AssistantSessionPhase.Idle),
+        )
+        // The reply started before the button redrew: a tap on Start must not
+        // interrupt it.
+        assertEquals(
+            AssistantMicAction.Disabled,
+            assistantMicTapAction(AssistantMicAction.Start, AssistantSessionPhase.Speaking),
+        )
+        assertEquals(
+            AssistantMicAction.Disabled,
+            assistantMicTapAction(AssistantMicAction.Interrupt, AssistantSessionPhase.Thinking),
+        )
+    }
+
+    @Test
     fun speechInterruption_rechecksLiveVoiceStateBeforeActing() {
         val speaking = VoiceUiState(voiceMode = true, state = VoiceState.Speaking)
         assertEquals(
