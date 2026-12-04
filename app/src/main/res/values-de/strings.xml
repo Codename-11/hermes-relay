@@ -4058,6 +4058,7 @@
     <string name="assistant_session_close">Schließen</string>
     <string name="assistant_session_start_listening">Aufnahme starten</string>
     <string name="assistant_session_stop_listening">Stoppen und senden</string>
+    <string name="assistant_session_stop_speaking">Wiedergabe stoppen</string>
     <string name="assistant_session_screen_context_ready">Bildschirmkontext bereit</string>
     <string name="assistant_session_screen_thumbnail">Vorschau des aktuellen Bildschirms</string>
     <string name="voice_settings_stop_phrases">Stopp-Phrasen</string>
