@@ -907,8 +907,6 @@ internal fun AssistantMicButton(
     val action = assistantMicAction(phase)
     val listening = action == AssistantMicAction.Stop
     val stopIcon = listening || action == AssistantMicAction.Interrupt
-    // Compose runs the latest onClick on release, so a press started on Stop
-    // can open the mic if the action changes before release.
     val currentAction by rememberUpdatedState(action)
     val interactionSource = remember(action) { MutableInteractionSource() }
     IconButton(
