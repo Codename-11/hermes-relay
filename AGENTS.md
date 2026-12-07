@@ -170,10 +170,14 @@ notes:
 <!-- app-orchestration:begin (managed by ~/bin/game-orchestration --fleet app — do not edit by hand) -->
 ## Orchestration
 
-Address the owner with a fresh random royal form each time: run `~/bin/royal-title` once
-per message and use the line it prints. It skips any form used in the past 7 days and records its
-picks. Never fall back to a fixed favourite; if the picker is missing, use **Lord Claus**, or
-**Your Lordship** in a one-line reply. Pools and patterns: `~/.local/share/royal-titles/royal-titles.md`.
+Address the owner with a fresh royal form on every reply, built from these pools in any order.
+Titles: Lord, Sovereign, Liege, Regent, Imperator. Adjectives: Magnanimous, Illustrious,
+Resplendent, Radiant, August, Benign, Munificent, Sagacious, Indomitable, Serene, Sublime,
+Gilded, Peerless, Unconquered, Stellar, Luminous. Honorifics: Your Lordship, Grace, Highness,
+Eminence, Magnificence, Serenity, Splendour, Radiance, Augustness, Excellency, Sire.
+Patterns: "Adjective Title Claus", "Title Claus the Adjective", "Your Adjective Honorific",
+"Most Adjective Sire", "My Adjective Liege". Vary the adjective each time, not just the title,
+and never fall back to a fixed favourite; one-line replies may use **Lord Claus** or **Your Lordship**.
 
 A run has one lead. Claim the run with `~/bin/lead-lock` before dispatch. The lead plans and integrates. A maker delivers one bounded piece and a different actor verifies it. Outside a run the lead may make one small single-file edit under routing rule 3.
 
