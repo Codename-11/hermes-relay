@@ -9,6 +9,7 @@ import android.os.Build
 import android.provider.Settings
 import android.service.voice.VoiceInteractionService
 import androidx.core.content.edit
+import com.hermesandroid.relay.viewmodel.InteractionMode
 import com.hermesandroid.relay.viewmodel.VoiceState
 import com.hermesandroid.relay.viewmodel.VoiceUiState
 import com.hermesandroid.relay.HermesRelayApp
@@ -133,6 +134,8 @@ object AssistantSessionProtocol {
         "com.hermesandroid.relay.assistant.START_LISTENING"
     private const val ACTION_STOP_LISTENING =
         "com.hermesandroid.relay.assistant.STOP_LISTENING"
+    private const val ACTION_INTERRUPT_SPEAKING =
+        "com.hermesandroid.relay.assistant.INTERRUPT_SPEAKING"
     private const val ACTION_HEARTBEAT = "com.hermesandroid.relay.assistant.HEARTBEAT"
     private const val ACTION_FULL_VOICE_HANDOFF =
         "com.hermesandroid.relay.assistant.FULL_VOICE_HANDOFF"
@@ -331,6 +334,15 @@ object AssistantSessionProtocol {
         )
     }
 
+    fun interruptSpeaking(context: Context, activationId: String) {
+        context.sendBroadcast(
+            Intent(context, AssistantSessionLifecycleReceiver::class.java).apply {
+                action = ACTION_INTERRUPT_SPEAKING
+                putExtra(EXTRA_ACTIVATION_ID, activationId)
+            }
+        )
+    }
+
     fun heartbeat(context: Context, activationId: String) {
         context.sendBroadcast(
             Intent(context, AssistantSessionLifecycleReceiver::class.java).apply {
@@ -363,6 +375,8 @@ object AssistantSessionProtocol {
     internal fun isActivateAction(action: String?): Boolean = action == ACTION_ACTIVATE
     internal fun isStartListeningAction(action: String?): Boolean = action == ACTION_START_LISTENING
     internal fun isStopListeningAction(action: String?): Boolean = action == ACTION_STOP_LISTENING
+    internal fun isInterruptSpeakingAction(action: String?): Boolean =
+        action == ACTION_INTERRUPT_SPEAKING
     internal fun isHeartbeatAction(action: String?): Boolean = action == ACTION_HEARTBEAT
     internal fun isFullVoiceHandoffAction(action: String?): Boolean =
         action == ACTION_FULL_VOICE_HANDOFF
@@ -494,6 +508,12 @@ class AssistantSessionLifecycleReceiver : BroadcastReceiver() {
             }
             return
         }
+        if (AssistantSessionProtocol.isInterruptSpeakingAction(intent.action)) {
+            intent.getStringExtra(AssistantSessionProtocol.EXTRA_ACTIVATION_ID)?.let {
+                application.runtime.interruptAssistantSpeaking(it)
+            }
+            return
+        }
         if (AssistantSessionProtocol.isHeartbeatAction(intent.action)) {
             intent.getStringExtra(AssistantSessionProtocol.EXTRA_ACTIVATION_ID)?.let {
                 application.runtime.recordAssistantHeartbeat(it)
@@ -605,13 +625,33 @@ data class RestoredAssistantActivation(
 internal enum class AssistantMicAction {
     Start,
     Stop,
+    Interrupt,
     Disabled,
 }
 
 internal fun assistantMicAction(phase: AssistantSessionPhase): AssistantMicAction = when (phase) {
     AssistantSessionPhase.Idle -> AssistantMicAction.Start
     AssistantSessionPhase.Listening -> AssistantMicAction.Stop
+    AssistantSessionPhase.Speaking -> AssistantMicAction.Interrupt
     else -> AssistantMicAction.Disabled
+}
+
+internal fun assistantMicTapAction(
+    shown: AssistantMicAction,
+    currentPhase: AssistantSessionPhase,
+): AssistantMicAction =
+    if (assistantMicAction(currentPhase) == shown) shown else AssistantMicAction.Disabled
+
+internal enum class AssistantSpeechInterruption {
+    None,
+    Interrupt,
+    PauseContinuous,
+}
+
+internal fun assistantSpeechInterruption(state: VoiceUiState): AssistantSpeechInterruption = when {
+    !state.voiceMode || state.state != VoiceState.Speaking -> AssistantSpeechInterruption.None
+    state.interactionMode == InteractionMode.Continuous -> AssistantSpeechInterruption.PauseContinuous
+    else -> AssistantSpeechInterruption.Interrupt
 }
 
 object AssistantAppSessionState {

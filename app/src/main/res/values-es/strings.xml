@@ -3749,6 +3749,7 @@
     <string name="assistant_session_close">Cerrar</string>
     <string name="assistant_session_start_listening">Empezar a escuchar</string>
     <string name="assistant_session_stop_listening">Detener y enviar</string>
+    <string name="assistant_session_stop_speaking">Detener lectura</string>
     <string name="assistant_session_screen_context_ready">Contexto de pantalla listo</string>
     <string name="assistant_session_screen_thumbnail">Miniatura de la pantalla actual</string>
     <string name="voice_settings_stop_phrases">Frases de parada</string>
