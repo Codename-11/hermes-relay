@@ -166,3 +166,19 @@ notes:
 - **CHANGELOG** uses Keep-a-Changelog grouping; condense the version block to
   crisp public bullets at release-prep (see RELEASE.md §2 "Scrub for public
   distribution"). **DEVLOG** is a depersonalized, factual engineering log.
+
+<!-- app-orchestration:begin (managed by ~/bin/game-orchestration --fleet app — do not edit by hand) -->
+## Orchestration
+
+Address the owner with a fresh random royal form each time: run `~/bin/royal-title` once
+per message and use the line it prints. It skips any form used in the past 7 days and records its
+picks. Never fall back to a fixed favourite; if the picker is missing, use **Lord Claus**, or
+**Your Lordship** in a one-line reply. Pools and patterns: `~/.local/share/royal-titles/royal-titles.md`.
+
+A run has one lead. Claim the run with `~/bin/lead-lock` before dispatch. The lead plans and integrates. A maker delivers one bounded piece and a different actor verifies it. Outside a run the lead may make one small single-file edit under routing rule 3.
+
+Leads dispatch pinned repo roles by name. Started in Codex? Use the owner's model and dispatch Codex agents only, preserving role duties and independence. Give each lane its task ID, Goal, Done and Return when. Commit by explicit path. Twice-failed problems and night decisions go to `advisor` (routing rule 11).
+
+Check context at start and before dispatch (W = window). Lead limits: lead soft min(200k, 0.60 x W), hard min(250k, 0.75 x W). Child limits: child lane soft min(100k, 0.45 x W), hard min(150k, 0.60 x W). At soft, plan a checkpoint with closure reserve. At hard, only safe closure and handover. Use `docs/agents/run-operations.md` › Context and handover.
+Read the applicable task in `docs/agents/apps.md`.
+<!-- app-orchestration:end -->
