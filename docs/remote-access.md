@@ -65,6 +65,7 @@ provide anonymity.
 | **Caddy + Let's Encrypt** | Operators with a public domain | Moderate | Real public URL, real CA-signed cert, any browser can reach the dashboard. Requires a domain + port 80/443 reachable from the internet. |
 | **Cloudflare Tunnel** | Residential / CGNAT setups | Moderate | No inbound ports, no domain required (free tryCloudflare subdomains work). Cloudflare is in the path — acceptable for the operator-owned trust model, but note the HTTP-level intercept. |
 | **Self-hosted WireGuard** | Advanced operators | High | No external dependency. You own the crypto + peer config. We don't ship a WireGuard helper — use the upstream WireGuard docs. |
+| **SSH loopback tunnel** | Operators with existing SSH access (no VPN/domain) | Low | Forward `:9119` to `127.0.0.1:9119` (e.g., ConnectBot on Android). Uses `basic` password auth with a non-loopback `dashboard.public_url` so upstream enables cookie auth on the loopback bind. |
 | **Plaintext `ws://` over VPN** | Dev / trusted network | None | Fine over a VPN or LAN you trust. Phone surfaces the `InsecureConnectionAckDialog` the first time and requires explicit opt-in. **Do not** expose plain `ws://` to the open internet. |
 
 When in doubt, start with Tailscale. It meets the `tailscale serve`
@@ -287,6 +288,65 @@ canonical guide. Once the phone is on the tunnel, pair with
 `--mode auto` (which picks up the LAN IP and the tailscale status if
 present) and nothing else is required.
 
+### SSH loopback tunnel
+
+If you already reach the host over SSH and do not want Tailscale, a reverse
+proxy, or a public port, you can forward the loopback Dashboard port
+(`127.0.0.1:9119`) directly through an SSH tunnel (for example, ConnectBot
+on Android with local port forwarding `9119` → `127.0.0.1:9119`).
+
+On unmodified upstream `hermes-agent`, leaving `dashboard.public_url` on a
+loopback address (`http://127.0.0.1:9119`) keeps `auth_required: false`. In
+that mode, `web_server.py` enforces only the browser SPA `_SESSION_TOKEN`
+and ignores `basic_auth` cookies, so non-SPA clients receive `401` on
+`/api/sessions` and fail Dashboard Relay WebSocket authorization.
+
+To enable cookie-based sign-in while keeping the listener bound strictly to
+`127.0.0.1:9119`:
+
+1. Configure the bundled `basic` password provider on the host (or inside
+   the Hermes container):
+
+   ```bash
+   hermes dashboard password --username <user>
+   ```
+
+2. Set `dashboard.public_url` in `config.yaml` to any non-loopback hostname
+   (for example `http://hermes.local:9119`) while leaving the dashboard
+   bound to `127.0.0.1:9119`:
+
+   ```yaml
+   dashboard:
+     public_url: http://hermes.local:9119
+   ```
+
+   A non-loopback `public_url` engages `public_hosts_engage_gate`
+   (`auth_required: true`), while `_is_accepted_host` still accepts
+   `Host: 127.0.0.1:9119` on a loopback bind. No DNS or `/etc/hosts` entry
+   is needed — clients continue connecting to `http://127.0.0.1:9119` over
+   the SSH tunnel.
+
+3. Restart the dashboard process (in Docker/s6 installs:
+   `docker exec hermes-agent /command/s6-svc -t /run/service/dashboard`) and
+   verify `/api/status` reports `"auth_required": true` and
+   `"auth_providers": ["basic"]`:
+
+   ```bash
+   curl -s http://127.0.0.1:9119/api/status | grep -o '"auth_required":[^,]*,"auth_providers":\[[^]]*\]'
+   ```
+
+4. With the SSH tunnel active, open the Dashboard connection to
+   `http://127.0.0.1:9119` in Hermes-Relay Android and sign in once with
+   the username and password from step 1. The persisted session cookie
+   authorizes Chat, Manage, `/api/sessions`, `/api/auth/ws-ticket`, and the
+   same-origin Relay WebSocket
+   (`ws://127.0.0.1:9119/api/plugins/hermes-relay/transport`).
+
+Because the tunnel uses `http://` / `ws://` on loopback inside SSH, Android
+prompts for explicit plaintext consent on first connect (see
+[Plaintext `ws://` over VPN](#plaintext-ws-over-vpn) below); SSH encrypts
+the network hop end-to-end.
+
 ### Plaintext `ws://` over VPN
 
 If you're on a LAN you trust or a VPN you own end-to-end (Tailscale,
@@ -444,6 +504,14 @@ touching a `ws://` endpoint. Pick a reason in the dialog to consent;
 the transport-security badge in Settings then shows the reason. To
 reset, revoke the paired session from Settings → Paired Devices and
 re-pair.
+
+**`401` on `/api/sessions` or "Dashboard authorization could not prepare the Relay WebSocket request" over an SSH loopback tunnel.**
+Upstream `hermes-agent` leaves `auth_required: false` when both the bind
+address and `dashboard.public_url` are loopback, which makes `web_server.py`
+ignore `basic_auth` cookies and require the browser SPA token. Configure
+`hermes dashboard password` and set `dashboard.public_url` to a non-loopback
+hostname (such as `http://hermes.local:9119`) while keeping the bind on
+`127.0.0.1:9119`; see [SSH loopback tunnel](#ssh-loopback-tunnel).
 
 **Canonical upstream flag landed — is the helper still needed?**
 `hermes-relay-tailscale status` calls `canonical_upstream_present()`
