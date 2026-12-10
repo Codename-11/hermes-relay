@@ -144,6 +144,8 @@ class GatewayClientHarness(
 
     @Volatile
     var createdSessionLazy = false
+    /** Hermes 1.0 gateway-owned create: the canonical snapshot carries `authority_epoch`. */
+    var createdSessionAuthorityEpoch: Int? = null
 
     /** Config keys rejected with the older-gateway unknown-key response. */
     val unsupportedConfigKeys: MutableSet<String> = ConcurrentHashMap.newKeySet()
@@ -334,6 +336,7 @@ class GatewayClientHarness(
                 "session.create" -> buildJsonObject {
                     put("session_id", "live-1")
                     put("stored_session_id", "20260612_120000_abc123")
+                    createdSessionAuthorityEpoch?.let { put("authority_epoch", it) }
                     if (!omitSessionProfileMetadata) {
                         put("info", buildJsonObject {
                             put(
@@ -1645,10 +1648,12 @@ class GatewayChatClientTest {
         val serverWs = harness.awaitServerSocket()
         harness.awaitRpc("prompt.submit")
 
-        // Verify the create carried the title and the stored id was reported.
+        // The create is untitled (a titled create re-opens an existing same-titled chat on Hermes 1.0).
         val create = harness.awaitRpc("session.create")
         assertEquals("webui", (create["source"] as? JsonPrimitive)?.contentOrNull)
-        assertEquals("hello", (create["title"] as? JsonPrimitive)?.contentOrNull)
+        assertNull(create["title"])
+        // Not gateway-owned (no authority_epoch): the older contract forbids submission_id, so none is sent.
+        assertNull(harness.awaitRpc("prompt.submit")["submission_id"])
 
         serverWs.send(harness.eventFrame("message.start", null, "live-1"))
         serverWs.send(
@@ -4797,6 +4802,22 @@ class GatewayChatClientTest {
         assertTrue(r.preflightFailures.single().contains("incompatible runtime helper"))
         assertTrue(harness.rpcLog.none { it.first == "prompt.submit" })
         assertNull(client.preparingSessionId.value)
+    }
+
+    @Test
+    fun `gateway-owned lazy create submits without a session info ready edge`() {
+        // Hermes 1.0: session.create answers a canonical snapshot (authority_epoch) with info.lazy=true and
+        // never publishes session.info for the deferred build; prompt.submit is admitted and queued instead.
+        harness.createdSessionLazy = true
+        harness.createdSessionAuthorityEpoch = 55
+        val r = Recorder()
+
+        client.sendTurn(null, "hello", null, r.callbacks) { r.preflightFailures += it }
+
+        val submit = harness.awaitRpc("prompt.submit")
+        assertTrue(r.preflightFailures.isEmpty())
+        // The 1.0 gateway refuses a bare prompt.submit; a gateway-owned session always gets a submission id.
+        assertFalse((submit["submission_id"] as? JsonPrimitive)?.contentOrNull.isNullOrBlank())
     }
 
     @Test

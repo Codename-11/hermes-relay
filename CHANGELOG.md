@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 
 ## [Unreleased]
 
+### Fixed
+
+- Chats on Hermes 1.0 gateway-owned sessions no longer stall before the first reply: the first message is sent without waiting for a ready event 1.0 only publishes afterwards, and each message carries the submission id the 1.0 gateway requires. New chats are created untitled, so a first-message title no longer reopens an older chat with the same title.
+
 ## [Android 1.19.0] - 2026-10-20
 
 ### Added
