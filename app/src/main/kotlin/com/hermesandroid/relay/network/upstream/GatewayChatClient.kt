@@ -398,6 +398,10 @@ class GatewayChatClient(
     @Volatile
     private var readySignal: CompletableDeferred<Unit>? = null
 
+    // Bind the advertised dialect to this connection, never to a saved route.
+    @Volatile
+    private var authorityReady: CompletableDeferred<Unit>? = null
+
     private val rpcId = AtomicLong(1)
     /** Invalidates an older async prewarm when a newer session selection wins. */
     private val prewarmRequestGeneration = AtomicLong(0)
@@ -4000,6 +4004,7 @@ class GatewayChatClient(
 
         if (type == "gateway.ready") {
             if (!ready.isCompleted) {
+                authorityReady = ready.takeIf { payload?.booleanField("session_authority") == true }
                 // Enqueue before releasing readiness: create/resume must never outrun this advertisement.
                 // No acknowledgement is needed; legacy gateways may return method-not-found.
                 webSocket?.send(buildJsonObject {
@@ -4696,11 +4701,13 @@ class GatewayChatClient(
         val id = rpcId.getAndIncrement()
         val deferred = CompletableDeferred<JsonObject>()
         pendingRpcs[id] = deferred
+        val connection = readySignal
+        val sessionAuthority = connection != null && connection === authorityReady && socket === webSocket
         val frame = buildJsonObject {
             put("jsonrpc", "2.0")
             put("id", id)
             put("method", method)
-            put("params", params)
+            put("params", sessionCreateParams(method, params, sessionAuthority))
         }
         if (!socket.send(json.encodeToString(JsonObject.serializer(), frame))) {
             pendingRpcs.remove(id)

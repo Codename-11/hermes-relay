@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 
 ## [Unreleased]
 
+- Android: use the Hermes 1.0 session creation fields when the gateway advertises session authority, so new chats no longer fail with `invalid_params` on legacy draft settings.
+
 ## [Android 1.19.0] - 2026-10-20
 
 ### Added
