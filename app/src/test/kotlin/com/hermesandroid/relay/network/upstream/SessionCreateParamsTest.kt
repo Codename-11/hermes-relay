@@ -42,4 +42,16 @@ class SessionCreateParamsTest {
         val priority = buildJsonObject { put("service_tier", "priority") }
         assertEquals(priority, sessionCreateParams("session.create", fast, true))
     }
+
+    @Test
+    fun `explicit canonical settings win over legacy aliases`() {
+        val fields = buildJsonObject {
+            put("reasoning_effort", "low")
+            put("reasoning", "high")
+            put("fast", true)
+            put("service_tier", "normal")
+        }
+        val expected = buildJsonObject { put("reasoning", "high"); put("service_tier", "normal") }
+        assertEquals(expected, sessionCreateParams("session.create", fields, true))
+    }
 }

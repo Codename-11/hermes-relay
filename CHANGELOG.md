@@ -10,6 +10,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 
 - Chats on Hermes 1.0 gateway-owned sessions no longer stall before the first reply: the first message is sent without waiting for a ready event 1.0 only publishes afterwards, and each message carries the submission id the 1.0 gateway requires. New chats are created untitled, so a first-message title no longer reopens an older chat with the same title.
 - Android: use the Hermes 1.0 session creation fields when the gateway advertises session authority, so new chats no longer fail with `invalid_params` on legacy draft settings.
+- Chats on Hermes 1.0 remain sendable after reconnecting, reopening a saved conversation, or preparing a model-selection draft.
 
 ## [Android 1.19.0] - 2026-10-20
 

@@ -81,6 +81,8 @@ class GatewayClientHarness(
     @Volatile
     var recoveryRunning = false
     @Volatile
+    var recoveryAuthorityEpoch: Int? = null
+    @Volatile
     var recoveryClarify: JsonObject? = null
     var recoveryOpenRequests: JsonArray? = null
 
@@ -145,7 +147,15 @@ class GatewayClientHarness(
     @Volatile
     var createdSessionLazy = false
     /** Hermes 1.0 gateway-owned create: the canonical snapshot carries `authority_epoch`. */
+    @Volatile
     var createdSessionAuthorityEpoch: Int? = null
+
+    @Volatile
+    var readySessionAuthority = false
+
+    /** When set, emulate strict authority validation before accepting create. */
+    @Volatile
+    var expectedCreateParams: JsonObject? = null
 
     /** Config keys rejected with the older-gateway unknown-key response. */
     val unsupportedConfigKeys: MutableSet<String> = ConcurrentHashMap.newKeySet()
@@ -285,6 +295,14 @@ class GatewayClientHarness(
             val params = frame["params"] as? JsonObject ?: JsonObject(emptyMap())
             rpcLog.add(method to params)
             if (!autoRespondEnabled) return
+            if (method == "session.create" && expectedCreateParams?.let { it != params } == true) {
+                webSocket.send(buildJsonObject {
+                    put("jsonrpc", "2.0")
+                    put("id", id.toLong())
+                    put("error", buildJsonObject { put("code", -32602); put("message", "invalid create params") })
+                }.toString())
+                return
+            }
             if (method in suppressAckMethods) {
                 pendingAcks.add(PendingAck(webSocket, method, id.toLong()))
                 return
@@ -616,6 +634,7 @@ class GatewayClientHarness(
         recoveryClarify?.let { put("pending_clarify", it) }
         recoveryOpenRequests?.let { put("open_requests", it) }
         put("session_id", sessionId)
+        recoveryAuthorityEpoch?.let { put("authority_epoch", it) }
         put("running", recoveryRunning)
         put("status", if (recoveryRunning) "streaming" else "idle")
         put("messages", recoveryMessages)
@@ -712,7 +731,8 @@ class GatewayClientHarness(
     }
 
     fun sendGatewayReady(webSocket: WebSocket) {
-        webSocket.send(eventFrame("gateway.ready", null, null))
+        val payload = if (readySessionAuthority) buildJsonObject { put("session_authority", true) } else null
+        webSocket.send(eventFrame("gateway.ready", payload, null))
     }
 
     fun awaitRpc(method: String): JsonObject {
@@ -809,6 +829,7 @@ class GatewayChatClientTest {
             val response = harness.serverResponses.poll(5, TimeUnit.SECONDS) ?: error("no response")
             assertEquals(id, response["id"])
             assertEquals(setOf(field), (response["result"] as JsonObject).keys)
+            if (method == "approval") assertEquals("deny", (response["result"] as JsonObject)["choice"]?.jsonPrimitive?.contentOrNull)
             assertTrue(client.respondAsk(ask, "duplicate").isFailure)
             nativeRequest(ws, id, method, """{"session_id":"live-1","question":"Choose?"}""")
         }
@@ -4818,6 +4839,162 @@ class GatewayChatClientTest {
         assertTrue(r.preflightFailures.isEmpty())
         // The 1.0 gateway refuses a bare prompt.submit; a gateway-owned session always gets a submission id.
         assertFalse((submit["submission_id"] as? JsonPrimitive)?.contentOrNull.isNullOrBlank())
+    }
+
+    @Test
+    fun `authority advertisement strict create and first streamed turn work together`() {
+        harness.readySessionAuthority = true
+        harness.createdSessionLazy = true
+        harness.createdSessionAuthorityEpoch = 55
+        harness.promptSubmitPayload = buildJsonObject {
+            put("admission_id", "admission-1")
+            put("ref", buildJsonObject { put("profile_id", "mizu"); put("session_id", "live-1") })
+            put("sequence", 1)
+            put("status", "queued")
+            put("outcome", JsonNull)
+            put("authority_epoch", 55)
+            put("execution_generation", JsonNull)
+        }
+        harness.expectedCreateParams = buildJsonObject {
+            put("source", "gui")
+            put("profile", "mizu")
+            put("reasoning", "high")
+            put("service_tier", "priority")
+        }
+        client.sessionProfileProvider = { "mizu" }
+        client.sessionModelProvider = {
+            GatewaySessionModel(model = null, provider = null, reasoningEffort = "high", fast = true)
+        }
+        val r = Recorder()
+        client.sendTurn(null, "hello", "hello", r.callbacks) { r.preflightFailures += it }
+        val ws = harness.awaitServerSocket()
+        val submit = harness.awaitRpc("prompt.submit")
+        assertEquals(harness.expectedCreateParams, harness.awaitRpc("session.create"))
+        assertEquals("live-1", submit["session_id"]?.jsonPrimitive?.contentOrNull)
+        assertEquals("hello", submit["text"]?.jsonPrimitive?.contentOrNull)
+        assertFalse(submit["submission_id"]?.jsonPrimitive?.contentOrNull.isNullOrBlank())
+        assertTrue(harness.rpcLog.indexOfFirst { it.first == "client.capabilities" } <
+            harness.rpcLog.indexOfFirst { it.first == "session.create" })
+
+        // No session.info is emitted: the canonical admission queues the first prompt.
+        ws.send(harness.eventFrame("message.start", null, "live-1"))
+        ws.send(harness.eventFrame("message.delta", buildJsonObject { put("text", "Hello!") }, "live-1"))
+        ws.send(harness.eventFrame("message.complete", buildJsonObject { put("text", "Hello!"); put("status", "complete") }, "live-1"))
+        assertTrue(r.completeLatch.await(5, TimeUnit.SECONDS))
+        assertEquals(1, r.completions.get())
+        assertEquals(listOf("Hello!"), r.textDeltas.toList())
+        assertEquals(listOf("20260612_120000_abc123"), r.sessionIds.toList())
+        assertTrue(r.errors.isEmpty())
+        assertTrue(r.preflightFailures.isEmpty())
+    }
+
+    @Test
+    fun `create dialect is renegotiated for each replacement socket`() {
+        client.sessionModelProvider = {
+            GatewaySessionModel(model = null, provider = null, reasoningEffort = "low", fast = false)
+        }
+        harness.readySessionAuthority = true
+        harness.createdSessionAuthorityEpoch = 55
+        val first = Recorder()
+        client.sendTurn(null, "one", null, first.callbacks) { first.preflightFailures += it }
+        val ws1 = harness.awaitServerSocket()
+        assertEquals("gui", harness.awaitRpc("session.create")["source"]?.jsonPrimitive?.contentOrNull)
+        assertFalse(harness.awaitRpc("prompt.submit")["submission_id"]?.jsonPrimitive?.contentOrNull.isNullOrBlank())
+        ws1.send(harness.eventFrame("message.complete", buildJsonObject { put("text", "one") }, "live-1"))
+        assertTrue(first.completeLatch.await(5, TimeUnit.SECONDS))
+
+        harness.readySessionAuthority = false
+        harness.createdSessionAuthorityEpoch = null
+        ws1.close(1001, "restart")
+        Thread.sleep(200)
+        val second = Recorder()
+        client.sendTurn(null, "two", null, second.callbacks) { second.preflightFailures += it }
+        val ws2 = harness.awaitServerSocket()
+        val legacy = harness.awaitRpcCount("session.create", 2)[1]
+        assertEquals("webui", legacy["source"]?.jsonPrimitive?.contentOrNull)
+        assertNotNull(legacy["cols"])
+        assertEquals("low", legacy["reasoning_effort"]?.jsonPrimitive?.contentOrNull)
+        assertEquals(false, legacy["fast"]?.jsonPrimitive?.booleanOrNull)
+        assertNull(harness.awaitRpcCount("prompt.submit", 2)[1]["submission_id"])
+        ws2.send(harness.eventFrame("message.complete", buildJsonObject { put("text", "two") }, "live-1"))
+        assertTrue(second.completeLatch.await(5, TimeUnit.SECONDS))
+
+        harness.readySessionAuthority = true
+        harness.createdSessionAuthorityEpoch = 56
+        ws2.close(1001, "restart")
+        Thread.sleep(200)
+        val third = Recorder()
+        client.sendTurn(null, "three", null, third.callbacks) { third.preflightFailures += it }
+        harness.awaitServerSocket()
+        val authority = harness.awaitRpcCount("session.create", 3)[2]
+        assertEquals("gui", authority["source"]?.jsonPrimitive?.contentOrNull)
+        assertNull(authority["cols"])
+        assertEquals("low", authority["reasoning"]?.jsonPrimitive?.contentOrNull)
+        assertEquals("normal", authority["service_tier"]?.jsonPrimitive?.contentOrNull)
+        assertFalse(harness.awaitRpcCount("prompt.submit", 3)[2]["submission_id"]?.jsonPrimitive?.contentOrNull.isNullOrBlank())
+    }
+
+    @Test
+    fun `duplicate ready cannot change current socket dialect`() {
+        harness.readySessionAuthority = true
+        harness.createdSessionAuthorityEpoch = 55
+        val first = Recorder()
+        client.sendTurn(null, "one", null, first.callbacks) { first.preflightFailures += it }
+        val ws = harness.awaitServerSocket()
+        harness.awaitRpc("prompt.submit")
+        ws.send(harness.eventFrame("gateway.ready", null, null))
+        ws.send(harness.eventFrame("message.complete", buildJsonObject { put("text", "one") }, "live-1"))
+        assertTrue(first.completeLatch.await(5, TimeUnit.SECONDS))
+        val second = Recorder()
+        client.sendTurn(null, "two", null, second.callbacks) { second.preflightFailures += it }
+        assertEquals("gui", harness.awaitRpcCount("session.create", 2)[1]["source"]?.jsonPrimitive?.contentOrNull)
+        assertEquals(1, harness.rpcLog.count { it.first == "client.capabilities" })
+    }
+
+    @Test
+    fun `gateway owned session keeps submission identity after mid turn activation`() {
+        harness.readySessionAuthority = true
+        harness.createdSessionAuthorityEpoch = 55
+        harness.recoveryAuthorityEpoch = 55
+        harness.recoveryRunning = true
+        val first = Recorder()
+        client.sendTurn(null, "one", null, first.callbacks) { first.preflightFailures += it }
+        val ws1 = harness.awaitServerSocket()
+        assertFalse(harness.awaitRpc("prompt.submit")["submission_id"]?.jsonPrimitive?.contentOrNull.isNullOrBlank())
+        ws1.close(1011, "connection lost")
+        val ws2 = harness.awaitServerSocket()
+        harness.awaitRpc("session.activate")
+        ws2.send(harness.eventFrame("message.complete", buildJsonObject { put("text", "one") }, "live-1"))
+        assertTrue(first.completeLatch.await(5, TimeUnit.SECONDS))
+        assertEquals(1, first.completions.get())
+
+        val second = Recorder()
+        client.sendTurn("20260612_120000_abc123", "two", null, second.callbacks) { second.preflightFailures += it }
+        val submit = harness.awaitRpcCount("prompt.submit", 2)[1]
+        assertEquals("live-1", submit["session_id"]?.jsonPrimitive?.contentOrNull)
+        assertFalse("rejoined canonical session requires submission_id", submit["submission_id"]?.jsonPrimitive?.contentOrNull.isNullOrBlank())
+    }
+
+    @Test
+    fun `canonical prewarm resume retains submission identity`() = runBlocking {
+        harness.recoveryAuthorityEpoch = 55
+        assertTrue(client.prewarmAwait("stored-session"))
+        val recorder = Recorder()
+        client.sendTurn("stored-session", "hello", null, recorder.callbacks) { recorder.preflightFailures += it }
+        val submit = harness.awaitRpc("prompt.submit")
+        assertEquals("live-resumed", submit["session_id"]?.jsonPrimitive?.contentOrNull)
+        assertFalse(submit["submission_id"]?.jsonPrimitive?.contentOrNull.isNullOrBlank())
+    }
+
+    @Test
+    fun `canonical model selection draft retains submission identity`() = runBlocking {
+        harness.createdSessionAuthorityEpoch = 55
+        val stored = client.prepareModelSelectionSession(null).getOrThrow()
+        val recorder = Recorder()
+        client.sendTurn(stored, "hello", null, recorder.callbacks) { recorder.preflightFailures += it }
+        val submit = harness.awaitRpc("prompt.submit")
+        assertEquals("live-1", submit["session_id"]?.jsonPrimitive?.contentOrNull)
+        assertFalse(submit["submission_id"]?.jsonPrimitive?.contentOrNull.isNullOrBlank())
     }
 
     @Test
