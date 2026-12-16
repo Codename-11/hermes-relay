@@ -8,10 +8,12 @@ silently override shared operating controls. Record any owner-authorized excepti
 
 ## A Codex lead
 
-A session the owner starts with Codex as the lead runs this loop unchanged on the Codex model the
-owner picked, and **every agent it deploys is a Codex agent on a Codex model**: the roster's duties,
-read-only limits and independence rules still apply, its Claude pins do not
-(`orchestration.md` › A Codex lead).
+A Codex lead always runs `gpt-6.3-astra` at high effort. It deploys Codex agents only.
+Every art assignment, including 3D design and image generation, requires `gpt-6.3-astra`.
+For other work, including routine scouting, the lead selects any adequate Codex model and
+reasoning effort for the task. Assign by roster name and keep each role's duties and permissions.
+A separate actor judges the maker's work. Record the selected model and effort before dispatch
+and compare them with actual runtime evidence under routing rule 6.
 
 ## The loop
 
@@ -128,7 +130,7 @@ A wave **ends** when all of this is true:
    <tracker…>`; over either, demote first — no COMPLETE claim on an oversize digest; send a progress/blocker report);
 3. anything user-visible is **deployed and the served artifact verified**;
 4. the models line and the `FINDINGS:` line are recorded (`game-orchestration --fleet app models
-   <session-id>`, routing rule 6; `game-orchestration findings <ledger>`); every wave also carries the cost/coverage checkpoint from
+   <session-id>` for Claude or native Codex evidence under rule 6; `game-orchestration findings <ledger>`); every wave also carries the cost/coverage checkpoint from
    `run-operations.md` > Run ledger and cost checkpoint;
 5. a **short wave report** is posted: what landed (shas), what was refuted, what is next.
 
@@ -154,7 +156,7 @@ app and tries to break it**. For a web UI piece that gap is closed by **stillhun
 start|probe|finish` by a lane that follows `~/tools/stillhunter/agents/hunter.md`. It is an
 **optional per-piece instrument, dispatched as one `scout` lane** — never a fleet default, never a
 substitute for a gate number or a `design-director` verdict. (The plugin form `/stillhunter:hunt` is
-the same thing when Claude Code can load it; this account's organization policy allows only
+available under a Claude lead when Claude Code can load it; this account's organization policy allows only
 `claude-plugins-official` marketplaces, so the pinned checkout is the path that works here.)
 
 - **When.** The piece changes user-facing behaviour in a **DOM app** (`tether`, `TwoZero`,
@@ -188,7 +190,7 @@ the same thing when Claude Code can load it; this account's organization policy 
 - **Install here — the plugin works only through the `jean-claude` wrapper.** `~/tools/stillhunter` is a
   git checkout pinned to commit `b58cdde`, built with `npm ci && npm run build` (Node 22.23.4,
   Chromium on this host). Two ways to drive it:
-  - **Full instrument (skills, `hunter` agent and the guard hooks):**
+  - **Claude leads only.** The scout can launch the full plugin with its skills, `hunter` agent and guard hooks:
     `jean-claude run -- claude --plugin-dir ~/tools/stillhunter -p "/stillhunter:hunt <focus>" --model
     sonnet`, run from the repo under test. Verified 2026-11-22: a hunt found two bugs, each reproduced
     twice, and the hook refused an agent write into `.stillhunter/`. `jean-claude` lives at
@@ -199,7 +201,7 @@ the same thing when Claude Code can load it; this account's organization policy 
     jean-claude session rewrites it from the stub); the session writes its own empty copy, so the real
     policy has to be set aside and restored if the account is shared. A dedicated config dir for the
     lane is the clean answer and is not built yet.
-  - **CLI runner (no hooks, no plugin):** `node ~/tools/stillhunter/dist/hunt.mjs start|probe|finish`
+  - **Codex scouts use the CLI runner** (no hooks, no plugin): `node ~/tools/stillhunter/dist/hunt.mjs start|probe|finish`
     with the lane's brief holding the agent to the runner. This is the only route inside a Tether
     run today: Tether launches agents with `claudeLaunchCommand` and has no way to pass `--plugin-dir`.
   Moving the pin: `git -C ~/tools/stillhunter fetch && git -C ~/tools/stillhunter checkout <sha> &&

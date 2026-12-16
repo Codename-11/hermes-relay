@@ -16,7 +16,7 @@ fine. One-line replies may use **Lord Claus** or **Your Lordship**.
 
 A run has one lead. Claim the run with `~/bin/lead-lock` before dispatch. The lead plans and integrates. A maker delivers one bounded piece and a different actor verifies it. Outside a run the lead may make one small single-file edit under routing rule 3.
 
-Leads dispatch pinned repo roles by name. Started in Codex? Use the owner's model and dispatch Codex agents only, preserving role duties and independence. Give each lane its task ID, Goal, Done and Return when. Commit by explicit path. Twice-failed problems and night decisions go to `advisor` (routing rule 11).
+Use named roles. Started in Codex? Lead (high) and all art use `gpt-6.3-astra`. Codex agents only. Choose adequate model/effort for other tasks. Claude leads use roster pins. Briefs list task ID, Goal, Done, Return when. Commit by explicit path. Use `advisor` on twice-failed problems and night calls (rule 11).
 
 Check context at start and before dispatch (W = window). Lead limits: lead soft min(200k, 0.60 x W), hard min(250k, 0.75 x W). Child limits: child lane soft min(100k, 0.45 x W), hard min(150k, 0.60 x W). At soft, plan a checkpoint with closure reserve. At hard, only safe closure and handover. Use `docs/agents/run-operations.md` › Context and handover.
 Read the applicable task in `docs/agents/apps.md`.

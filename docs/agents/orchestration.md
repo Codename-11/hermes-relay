@@ -8,18 +8,17 @@ app --all` for drift). What a run is — the bar, waves and the standing brief r
 `docs/agents/gauntlet-core.md`.
 
 **One line:** the session you start here is a **lead that orchestrates**; work goes to a named
-repo-local agent with a pinned model+effort, and **no piece is judged by the agent that made it**.
+repo-local agent with an assigned model and effort, and **no piece is judged by the agent that made it**.
 A run's lead never builds; an interactive session may make one small edit itself (rule 3).
 
 ## A Codex lead — owner starts the session in Codex
 
-**This policy binds a Codex lead exactly as any other lead.** Two exceptions, and no others:
-
-- **The lead model is the owner's choice.** It runs the Codex model the owner selected, never claims
-  to be Opus 5.5, and rule 6's model proof reads the Codex model ids it actually runs.
-- **It deploys Codex agents only.** Every role keeps its duties, read-only limits and independence
-  rules, but every agent it spawns is a Codex agent on a Codex model; it never applies the Claude
-  pins (the roster in `orchestration-roles.md`): read each role's duty, not its model.
+A Codex lead always runs `gpt-6.3-astra` at high effort. It deploys Codex agents only.
+Every art assignment, including 3D design and image generation, requires `gpt-6.3-astra`.
+For other work, including routine scouting, the lead selects any adequate Codex model and
+reasoning effort for the task. Assign by roster name and keep each role's duties and permissions.
+A separate actor judges the maker's work. Record the selected model and effort before dispatch
+and compare them with actual runtime evidence under routing rule 6.
 
 Outside the night protocol it stays ask-first like every app lead; inside it, a fresh Codex agent
 fills the advisor duty (roles rule 11).
@@ -58,7 +57,7 @@ owner.** The owner is asleep; the run does not idle on an answer. This section o
 ## Roster
 
 Before the first dispatch read `orchestration-roles.md` > Roster and Routing rules.
-Named roles retain their pinned models/effort and permissions; maker and judge differ.
+Claude leads use the roster pins. Every lead preserves role permissions and assigns a separate judge.
 
 ## Routing rules
 
@@ -68,7 +67,7 @@ The numbered routing rules (including rules 2, 3 and 6) are in
 ## Cost discipline
 
 Revision 2026-11-07: keep independent judgement; reduce repeated context and invalid work. These
-rules apply to Claude and Codex leads and children. Model pins and effort stay as in the roster.
+rules apply to Claude and Codex leads and children. Use the Codex assignments or Claude roster pins in routing rule 1.
 Processed tokens are not money: report cached input, fresh input/cache creation and output
 separately. Do not infer plan charges or equal cache prices across models from token counts.
 
