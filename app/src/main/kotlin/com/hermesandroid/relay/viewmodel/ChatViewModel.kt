@@ -3211,6 +3211,12 @@ class ChatViewModel : ViewModel() {
                     handler.onTextDelta(messageId, delta)
                 }
             },
+            onInterimMessage = { text, streamed ->
+                if (acceptsEvent()) handler.onInterimUpdate(messageId, text, streamed)
+            },
+            onInterimReconciled = { text ->
+                if (acceptsEvent()) handler.reconcileInterimUpdate(messageId, text)
+            },
             onThinkingDelta = { delta ->
                 if (acceptsEvent()) handler.onThinkingDelta(messageId, delta)
             },
@@ -3571,14 +3577,14 @@ class ChatViewModel : ViewModel() {
                             Triple(
                                 message.role.name.lowercase(),
                                 message.content,
-                                message.thinkingContent,
+                                message.thinkingContent to message.commentary,
                             )
                         }
                     val serverSignature = serverMessages.map { message ->
                         Triple(
                             message.role.lowercase(),
                             message.contentText.orEmpty(),
-                            message.resolvedReasoning.orEmpty(),
+                            message.resolvedReasoning.orEmpty() to message.commentary,
                         )
                     }
                     if (visibleSignature != serverSignature) {
@@ -8402,9 +8408,15 @@ class ChatViewModel : ViewModel() {
             onTextDelta = { delta ->
                 if (owns()) handler.onTextDelta(messageId, delta)
             },
+            onInterimMessage = { text, streamed ->
+                if (owns()) {
+                    handler.onInterimUpdate(messageId, text, streamed)
+                    scheduleCheckpointWrite(immediate = true)
+                }
+            },
             onInterimReconciled = { text ->
                 if (owns()) {
-                    handler.replaceMessageContent(messageId, text)
+                    handler.reconcileInterimUpdate(messageId, text)
                     scheduleCheckpointWrite(immediate = true)
                 }
             },

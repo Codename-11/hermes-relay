@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 
 ## [Unreleased]
 
+### Fixed
+
+- Android shows assistant progress updates for incoming and recovered chats and restores them when you reopen a conversation.
+
 ## [Android 1.19.0] - 2026-10-20
 
 ### Added
