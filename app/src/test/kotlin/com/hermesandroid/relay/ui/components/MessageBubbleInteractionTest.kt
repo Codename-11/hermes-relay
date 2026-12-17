@@ -34,6 +34,23 @@ class MessageBubbleInteractionTest {
     val compose = createComposeRule()
 
     @Test
+    fun progressOnlyRowIsVisibleWithoutThinkingOrFinalText() {
+        val message = ChatMessage(
+            id = "update",
+            role = MessageRole.ASSISTANT,
+            content = "",
+            timestamp = 1_700_000_000_000L,
+            commentary = listOf("Checking sources"),
+        )
+        compose.setContent {
+            MaterialTheme {
+                MessageBubble(message = message, showThinking = false)
+            }
+        }
+        compose.onNodeWithText("Checking sources").assertIsDisplayed()
+    }
+
+    @Test
     fun firstAssistantIdentityDoesNotNarrowMessageContent() {
         val content = "A deliberately long assistant response that must use the full compact-phone bubble width."
         val message = ChatMessage(

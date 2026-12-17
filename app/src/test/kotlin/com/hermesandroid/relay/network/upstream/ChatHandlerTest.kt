@@ -866,6 +866,45 @@ class ChatHandlerTest {
     }
 
     @Test
+    fun loadMessageHistory_prefersDisplayFieldsOverProviderText() {
+        val item = kotlinx.serialization.json.Json.decodeFromString<MessageItem>(
+            """{"id":"1","role":"assistant","content":"raw","display_content":"Answer",
+                "display_commentary":["Checking sources"],"display_reasoning":"","reasoning":"raw"}""",
+        )
+        handler.loadMessageHistory(listOf(item))
+        val row = handler.messages.value.single()
+        assertEquals("Answer", row.content)
+        assertEquals("", row.thinkingContent)
+        assertEquals(listOf("Checking sources"), row.commentary)
+    }
+
+    @Test
+    fun historyRestoresOnlyPublishedAssistantUpdatesAndHonorsWithdrawal() {
+        val item = kotlinx.serialization.json.Json.decodeFromString<MessageItem>(
+            """{"id":"1","role":"assistant","content":"",
+                "display_commentary":[null,42,"","First","First","Next"]}""",
+        )
+        handler.loadMessageHistory(listOf(item))
+        assertEquals(listOf("First", "Next"), handler.messages.value.single().commentary)
+        assertEquals(emptyList<String>(), item.copy(role = "user").commentary)
+        handler.loadMessageHistory(listOf(item.copy(displayCommentary = buildJsonArray {})))
+        assertEquals(emptyList<String>(), handler.messages.value.single().commentary)
+    }
+
+    @Test
+    fun interimDoesNotDuplicateStreamedTextOrReplaceUnrelatedUpdates() {
+        handler.onTextDelta("a", "Checking")
+        handler.onInterimUpdate("a", "Checking", true)
+        handler.onInterimUpdate("a", "Answer", false)
+        assertEquals("", handler.messages.value.single().content)
+        handler.reconcileInterimUpdate("a", "Answer confirmed")
+        handler.onStreamComplete("a")
+        val row = handler.messages.value.single()
+        assertEquals(listOf("Checking"), row.commentary)
+        assertEquals("Answer confirmed", row.content)
+    }
+
+    @Test
     fun loadMessageHistory_convertsAssistantMessages() {
         val items = listOf(
             MessageItem(id = "1", role = "assistant", content = JsonPrimitive("Hi there"))
