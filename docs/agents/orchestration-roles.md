@@ -5,7 +5,7 @@ Read before the first dispatch; lanes read their role and applicable routing rul
 A Codex lead always runs `gpt-6.3-astra` at high effort. It deploys Codex agents only.
 Every art assignment, including 3D design and image generation, requires `gpt-6.3-astra`.
 For other work, including routine scouting, the lead selects any adequate Codex model and
-reasoning effort for the task. Assign by roster name and keep each role's duties and permissions.
+reasoning effort for the task; the `advisor` is pinned to `gpt-6.3-astra` at high. Assign by roster name and keep each role's duties and permissions.
 A separate actor judges the maker's work. Record the selected model and effort before dispatch
 and compare them with actual runtime evidence under routing rule 6.
 
@@ -22,7 +22,7 @@ The model and effort pins in the following roster apply under Claude leads.
 | **Complex coding** | `builder` (**Sonnet 5.6**, medium) | App and API logic, data model and migrations, auth, integrations, build and tooling, the hard refactors | Deploying; grading its own UI; merging |
 | **Light coding** | `scout` (**Sonnet 5.6**, medium) | Wiring, config, docs, copy, data entry, recon reported as `file:line` | Redesigns; anything architectural (hands the seam back to `builder`) |
 | **The lead's critic** | `wave-check` (**Opus 5.6 (1M)**, medium, read-only for code) | Reviews every wave plan **before** any brief goes out | Proposing or designing work |
-| **The lead's advisor** | `advisor` (**Fable 5.2 (1M)**, high, read-only) | Counsel to the lead only: advice on a hard call; **must** be consulted before a third attempt at a twice-failed problem; **decides in the owner's place inside the night protocol** (rule 11) | Building, editing, judging a candidate, dispatching; lifting a hard stop |
+| **The lead's advisor** | `advisor` (**GPT-6.3 Astra**, high, read-only) | Counsel to the lead only: advice on a hard call; **must** be consulted before a third attempt at a twice-failed problem; **decides in the owner's place inside the night protocol** (rule 11) | Building, editing, judging a candidate, dispatching; lifting a hard stop |
 | Blind critics / ground-truth audit | workflow agents — **Opus 5.6 (1M)**, medium, named on every `agent()`; never inherited from a Fable lead | Blind replicas per screen against its bar, plus one naive reader per capture | — |
 
 **Never assign work to a retired role name or model.** In this fleet there is no `artist`, no
@@ -30,8 +30,7 @@ The model and effort pins in the following roster apply under Claude leads.
 Fable 5.1 or earlier and no Sonnet 5, and **no 3D pipeline at all**: Meshy, Blender, Unity, rigs, meshes and
 textures-for-3D are out of scope for apps — if a task genuinely needs 3D, it belongs to the Games
 fleet. The roster table above and `.claude/agents/` frontmatter are the pins; no brief, tracker or
-prompt may name a retired role or model. **Fable 5.2 has two uses only: the lead under rule 10 and
-the `advisor` pin (rule 11)** — no maker lane, judge or workflow agent runs on it.
+prompt may name a retired role or model. **Fable 5.2 has one use only: the lead under rule 10** — no maker lane, judge or workflow agent runs on it.
 
 ## Routing rules
 
@@ -111,7 +110,7 @@ the `advisor` pin (rule 11)** — no maker lane, judge or workflow agent runs on
    step-ups and how each ended.
 10. **Fable 5.2 lead — the lead may decide to move itself up, on written criteria (owner
     2026-11-15).** Every Claude-led run starts on Opus 5.6 at high. Fable 5.2 (`claude-fable-5-2[1m]`,
-    effort high) runs only as this lead or as the `advisor` pin (rule 11): never a maker lane, a
+    effort high) runs only as this lead: never a maker lane, a
     judge or a workflow agent. It uses the plan's limits about twice as fast as Opus 5.6, so the
     bar is high.
     **All four must hold:**
@@ -151,7 +150,7 @@ the `advisor` pin (rule 11)** — no maker lane, judge or workflow agent runs on
     at the next clean point, without waiting for the boundary, when the weekly limit passes 75%
     used. The record gets the step-down line. The numbers here (8 pieces, 4 lanes, 50%, 75%) are
     starting values, measured at the first wave end that used them.
-11. **`advisor` (Claude pin Fable 5.2 at high): the lead's counsel and the night decider (owner 2026-11-21).**
+11. **`advisor` (GPT-6.3 Astra at high): the lead's counsel and the night decider (owner 2026-11-21; model updated 2026-12-22).**
     Only the lead calls it; a lane that needs advice hands back under its brief's *Return when*.
     It is fresh-context and read-only: it never builds, edits, judges a candidate or dispatches,
     and it replaces no instrument — `wave-check`, the critics and `design-director` still rule on
@@ -172,12 +171,13 @@ the `advisor` pin (rule 11)** — no maker lane, judge or workflow agent runs on
     documented recommendation if there is one, the evidence paths and exact sections, what was
     tried, and what would be irreversible. **The answer is a receipt:** the ruling or advice, the
     reasons, and the one line that would overturn it. Log every call where the work is tracked:
-    `ADVISOR <mode> <question> -> <answer path>` (at night, in the night log). Fable 5.2 uses the
-    plan's limits about twice as fast as Opus 5.6: one question per call, never a standing lane.
-    Rule 6 proves the advisor ran on its assigned model and effort (Claude pin: `claude-fable-5-2`).
+    `ADVISOR <mode> <question> -> <answer path>` (at night, in the night log). One question per
+    call, never a standing lane. Rule 6 proves the advisor ran on its assigned model and effort
+    (pin: `gpt-6.3-astra`, high). Under a Claude lead run the advisor as a fresh read-only Codex
+    agent: `codex exec -m gpt-6.3-astra -c model_reasoning_effort=high -s read-only`; under a
+    Codex lead spawn a fresh, separate Codex agent pinned to `gpt-6.3-astra` at high
+    (`orchestration.md` › A Codex lead).
     On a mismatch or a failed spawn the answer does not count — by day ask the owner, at night the question waits as a morning-report card.
-    Under a Codex lead the duty goes to a fresh, separate Codex agent with model and effort
-    selected by the lead for the question (`orchestration.md` › A Codex lead).
 12. **A behavioural hunt is one `scout` lane, optional per piece, web UI only (owner 2026-11-22).**
     For a DOM-app piece whose flow no lane in the wave exercises, the lead may brief one `scout` to
     run stillhunter (`~/tools/stillhunter`, runner at `dist/hunt.mjs`) against a disposable

@@ -11,7 +11,7 @@ silently override shared operating controls. Record any owner-authorized excepti
 A Codex lead always runs `gpt-6.3-astra` at high effort. It deploys Codex agents only.
 Every art assignment, including 3D design and image generation, requires `gpt-6.3-astra`.
 For other work, including routine scouting, the lead selects any adequate Codex model and
-reasoning effort for the task. Assign by roster name and keep each role's duties and permissions.
+reasoning effort for the task; the `advisor` is pinned to `gpt-6.3-astra` at high. Assign by roster name and keep each role's duties and permissions.
 A separate actor judges the maker's work. Record the selected model and effort before dispatch
 and compare them with actual runtime evidence under routing rule 6.
 
