@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 
 ## [Unreleased]
 
+### Fixed
+
+- Opening another conversation immediately shows that conversation's model in the picker, header, and status strip instead of the previous chat's selection.
+
 ## [Android 1.19.0] - 2026-10-20
 
 ### Added
