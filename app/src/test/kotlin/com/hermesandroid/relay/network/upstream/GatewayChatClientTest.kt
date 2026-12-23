@@ -4756,6 +4756,42 @@ class GatewayChatClientTest {
     }
 
     @Test
+    fun `cold model pick waits for resumed agent before config set`() = runBlocking {
+        // Real upstream cold resume returns info.lazy before its background
+        // constructor attaches the agent. A pick in that gap can be acked and
+        // then overwritten by the constructor's captured old model runtime.
+        harness.suppressAckMethods += "session.resume"
+        val selection = async(Dispatchers.IO) {
+            client.prepareModelSelectionSession("stored-model-pick").getOrThrow()
+            client.setModel("switched --provider loop").getOrThrow()
+        }
+        val ack = harness.awaitPendingAck()
+        harness.releaseAck(ack, buildJsonObject {
+            put("session_id", "live-resumed")
+            put("resumed", "stored-model-pick")
+            put("info", buildJsonObject {
+                put("profile_name", "default")
+                put("model", "original")
+                put("provider", "loop")
+                put("lazy", true)
+            })
+        })
+        try {
+            delay(150)
+            assertEquals(0, harness.rpcLog.count { it.first == "config.set" })
+            ack.ws.send(harness.eventFrame("session.info", buildJsonObject {
+                put("model", "original")
+                put("provider", "loop")
+            }, "live-resumed"))
+            selection.await()
+            assertEquals(1, harness.rpcLog.count { it.first == "config.set" })
+            assertEquals("live-resumed", harness.awaitRpc("config.set")["session_id"]?.jsonPrimitive?.content)
+        } finally {
+            selection.cancel()
+        }
+    }
+
+    @Test
     fun `lazy fresh session waits for authoritative ready edge before submit`() {
         harness.createdSessionLazy = true
         val r = Recorder()

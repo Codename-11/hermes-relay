@@ -31,6 +31,7 @@ class Scenario:
     active_list_supported: bool
     active_list_snapshots: tuple[tuple[dict[str, Any], ...], ...]
     session_initialization_error: str | None = None
+    resume_lazy: bool = False
     dashboard_setup: bool = False
 
     @classmethod
@@ -42,8 +43,11 @@ class Scenario:
         if not isinstance(raw["turns"], list):
             raise ScenarioError("turns must be a list")
         initialization_error = raw.get("session_initialization_error")
+        resume_lazy = raw.get("resume_lazy", False)
         if not isinstance(raw.get("dashboard_setup", False), bool):
             raise ScenarioError("dashboard_setup must be a boolean")
+        if not isinstance(resume_lazy, bool):
+            raise ScenarioError("resume_lazy must be a boolean")
         if initialization_error is not None and (
             not isinstance(initialization_error, str) or not initialization_error or len(initialization_error) > 500
         ):
@@ -150,6 +154,7 @@ class Scenario:
             active_list_supported=active_list_supported,
             active_list_snapshots=tuple(validated_snapshots),
             session_initialization_error=initialization_error,
+            resume_lazy=resume_lazy,
             dashboard_setup=raw.get("dashboard_setup", False),
         )
 

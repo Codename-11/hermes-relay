@@ -313,8 +313,12 @@ def _check_resume(methods: SourceFile) -> CheckResult:
         text = "\n".join(methods.segment(node) for node in nodes)
         strings = set().union(*(_string_constants(node) for node in nodes))
         required_markers = (
-            "db.get_session(",
-            "db.resolve_resume_session_id(",
+            # Current upstream resolves the durable row through the persistence
+            # store and the resume target through session lineage. The seam was
+            # previously reached as db.get_session(/db.resolve_resume_session_id(
+            # on the same handler path.
+            "persistence.sessions.get(",
+            "persistence.lineage.resolve_resume_target(",
             "_find_live_session_by_key(",
             "_live_session_payload(",
         )
