@@ -405,7 +405,19 @@ data class MessageItem(
     // return to the chat instead of existing only for the live turn.
     val reasoning: String? = null,
     @SerialName("reasoning_content") val reasoningContent: String? = null,
+    @SerialName("display_commentary") val displayCommentary: JsonElement? = null,
+    @SerialName("display_content") val displayContent: String? = null,
+    @SerialName("display_reasoning") val displayReasoning: String? = null,
 ) {
+    // Only the server's display projection is public. Never reconstruct updates from provider fields.
+    val commentary: List<String>
+        get() = if (role != "assistant") emptyList() else (displayCommentary as? JsonArray).orEmpty()
+            .filterIsInstance<JsonPrimitive>()
+            .filter { it.isString }
+            .map { it.content.trim() }
+            .filter { it.isNotEmpty() && it != contentText?.trim() }
+            .distinct()
+
     /**
      * Dashboard history uses the SQLite row id as numeric `id`; Gateway
      * history exposes the same value explicitly as `row_id`. Match Desktop by
@@ -417,7 +429,7 @@ data class MessageItem(
 
     /** Reasoning text under whichever field name the server used. */
     val resolvedReasoning: String?
-        get() = reasoning?.takeIf { it.isNotBlank() }
+        get() = displayReasoning ?: reasoning?.takeIf { it.isNotBlank() }
             ?: reasoningContent?.takeIf { it.isNotBlank() }
 
     /** Persisted tapbacks stored by Hermes in display_metadata.reactions. */
@@ -426,7 +438,7 @@ data class MessageItem(
 
     /** Extract content as plain text string. Handles both string and array-of-parts formats. */
     val contentText: String?
-        get() = when (content) {
+        get() = displayContent?.takeIf { role == "assistant" } ?: when (content) {
             is JsonPrimitive -> content.content
             is JsonArray -> content.jsonArray
                 .filterIsInstance<JsonObject>()

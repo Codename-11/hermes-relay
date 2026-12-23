@@ -582,6 +582,32 @@ class ChatHandler {
             !id.startsWith("voice-intent-") &&
             !id.startsWith("steer-")
 
+    /** Inbound and recovered turns keep one answer id. Never feed progress to speech or marker parsing. */
+    fun onInterimUpdate(messageId: String, text: String, alreadyStreamed: Boolean) {
+        _messages.update { messages ->
+            messages.map { msg ->
+                if (!msg.matchesIdentity(messageId) || msg.role != MessageRole.ASSISTANT) return@map msg
+                val update = if (alreadyStreamed) msg.content else text
+                if (update.isBlank() || isIntentionalSilenceMarker(update)) return@map msg
+                msg.copy(
+                    content = if (alreadyStreamed) "" else msg.content,
+                    commentary = if (msg.commentary.lastOrNull() == update) msg.commentary else msg.commentary + update,
+                )
+            }
+        }
+    }
+
+    fun reconcileInterimUpdate(messageId: String, answer: String) {
+        _messages.update { messages ->
+            messages.map { msg ->
+                if (!msg.matchesIdentity(messageId) || msg.role != MessageRole.ASSISTANT) return@map msg
+                val last = msg.commentary.lastOrNull()
+                val overlaps = last != null && (answer.startsWith(last) || last.startsWith(answer))
+                msg.copy(content = answer, commentary = if (overlaps) msg.commentary.dropLast(1) else msg.commentary)
+            }
+        }
+    }
+
     fun replaceMessageContent(messageId: String, content: String) {
         _messages.update { messages ->
             messages.map { message ->
@@ -1639,6 +1665,7 @@ class ChatHandler {
                     reactions = item.reactions,
                     role = role,
                     content = cleanedContent,
+                    commentary = item.commentary,
                     attachments = carriedAttachments,
                     timestamp = timestampMs,
                     isStreaming = false,
@@ -1674,6 +1701,7 @@ class ChatHandler {
                     reactions = item.reactions,
                     role = role,
                     content = cleanedContent,
+                    commentary = item.commentary,
                     attachments = carriedAttachments,
                     timestamp = timestampMs,
                     isStreaming = false,
@@ -3453,6 +3481,7 @@ class ChatHandler {
                         msg.toolCalls.isEmpty() &&
                         msg.backgroundTask == null &&
                         msg.thinkingContent.isBlank() &&
+                        msg.commentary.isEmpty() &&
                         (msg.content.isBlank() || isIntentionalSilenceMarker(msg.content))
                 }
                 .map { msg ->

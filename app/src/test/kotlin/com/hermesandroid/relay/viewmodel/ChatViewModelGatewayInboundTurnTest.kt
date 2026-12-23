@@ -2310,6 +2310,9 @@ class ChatViewModelGatewayInboundTurnTest {
             put("text", "Checking the completed work.")
             put("already_streamed", false)
         }, "live-resumed"))
+        awaitCondition {
+            handler.messages.value.any { it.commentary == listOf("Checking the completed work.") }
+        }
         serverWs.send(gatewayHarness.eventFrame("message.complete", buildJsonObject {
             put("text", "The completed work passed.")
         }, "live-resumed"))
