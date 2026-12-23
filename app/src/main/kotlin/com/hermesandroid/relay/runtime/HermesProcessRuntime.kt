@@ -243,6 +243,13 @@ class HermesProcessRuntime internal constructor(
         }
     }
 
+    fun interruptAssistantSpeaking(activationId: String) {
+        val isCurrent = synchronized(activationLock) { currentActivationId == activationId }
+        if (isCurrent && _initializationState.value == HermesRuntimeInitializationState.Ready) {
+            binder.interruptAssistantSpeaking()
+        }
+    }
+
     fun republishAssistantSnapshot(activationId: String) {
         val snapshot = synchronized(activationLock) {
             if (currentActivationId != activationId ||

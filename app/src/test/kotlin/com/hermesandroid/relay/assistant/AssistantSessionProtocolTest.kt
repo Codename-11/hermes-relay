@@ -1,5 +1,6 @@
 package com.hermesandroid.relay.assistant
 
+import com.hermesandroid.relay.viewmodel.InteractionMode
 import com.hermesandroid.relay.viewmodel.VoiceState
 import com.hermesandroid.relay.viewmodel.VoiceUiState
 import org.junit.Assert.assertEquals
@@ -335,10 +336,22 @@ class AssistantSessionProtocolTest {
     }
 
     @Test
-    fun manualMicProtocol_onlyAllowsIdleStartAndListeningStop() {
+    fun manualMicProtocol_allowsIdleStartListeningStopAndSpeakingInterrupt() {
         assertEquals(AssistantMicAction.Start, assistantMicAction(AssistantSessionPhase.Idle))
         assertEquals(AssistantMicAction.Stop, assistantMicAction(AssistantSessionPhase.Listening))
+        assertEquals(AssistantMicAction.Interrupt, assistantMicAction(AssistantSessionPhase.Speaking))
         assertEquals(AssistantMicAction.Disabled, assistantMicAction(AssistantSessionPhase.Thinking))
+        assertEquals(AssistantMicAction.Disabled, assistantMicAction(AssistantSessionPhase.Transcribing))
+        assertTrue(
+            AssistantSessionProtocol.isInterruptSpeakingAction(
+                "com.hermesandroid.relay.assistant.INTERRUPT_SPEAKING"
+            )
+        )
+        assertFalse(
+            AssistantSessionProtocol.isInterruptSpeakingAction(
+                "com.hermesandroid.relay.assistant.STOP_LISTENING"
+            )
+        )
         assertTrue(
             AssistantSessionProtocol.isStartListeningAction(
                 "com.hermesandroid.relay.assistant.START_LISTENING"
@@ -398,6 +411,74 @@ class AssistantSessionProtocolTest {
             AssistantSessionProtocol.shouldFinishLifecycleOnSnapshot(
                 AssistantSessionSnapshot(phase = AssistantSessionPhase.Speaking)
             )
+        )
+    }
+
+    @Test
+    fun micTap_usesTheShownActionAndIgnoresStaleTaps() {
+        // Normal taps: the live phase still matches the shown action.
+        assertEquals(
+            AssistantMicAction.Interrupt,
+            assistantMicTapAction(AssistantMicAction.Interrupt, AssistantSessionPhase.Speaking),
+        )
+        assertEquals(
+            AssistantMicAction.Start,
+            assistantMicTapAction(AssistantMicAction.Start, AssistantSessionPhase.Idle),
+        )
+        assertEquals(
+            AssistantMicAction.Stop,
+            assistantMicTapAction(AssistantMicAction.Stop, AssistantSessionPhase.Listening),
+        )
+        // The reply ended before the button redrew: a tap on the visible Stop
+        // must not start listening.
+        assertEquals(
+            AssistantMicAction.Disabled,
+            assistantMicTapAction(AssistantMicAction.Interrupt, AssistantSessionPhase.Idle),
+        )
+        // Capture ended before the button redrew: a tap on Stop must not
+        // start a new capture.
+        assertEquals(
+            AssistantMicAction.Disabled,
+            assistantMicTapAction(AssistantMicAction.Stop, AssistantSessionPhase.Idle),
+        )
+        // The reply started before the button redrew: a tap on Start must not
+        // interrupt it.
+        assertEquals(
+            AssistantMicAction.Disabled,
+            assistantMicTapAction(AssistantMicAction.Start, AssistantSessionPhase.Speaking),
+        )
+        assertEquals(
+            AssistantMicAction.Disabled,
+            assistantMicTapAction(AssistantMicAction.Interrupt, AssistantSessionPhase.Thinking),
+        )
+    }
+
+    @Test
+    fun speechInterruption_rechecksLiveVoiceStateBeforeActing() {
+        val speaking = VoiceUiState(voiceMode = true, state = VoiceState.Speaking)
+        assertEquals(
+            AssistantSpeechInterruption.Interrupt,
+            assistantSpeechInterruption(speaking),
+        )
+        assertEquals(
+            AssistantSpeechInterruption.PauseContinuous,
+            assistantSpeechInterruption(
+                speaking.copy(interactionMode = InteractionMode.Continuous)
+            ),
+        )
+        // The reply finished, a new capture started, or voice mode closed
+        // before the broadcast arrived: nothing to interrupt.
+        assertEquals(
+            AssistantSpeechInterruption.None,
+            assistantSpeechInterruption(speaking.copy(state = VoiceState.Idle)),
+        )
+        assertEquals(
+            AssistantSpeechInterruption.None,
+            assistantSpeechInterruption(speaking.copy(state = VoiceState.Listening)),
+        )
+        assertEquals(
+            AssistantSpeechInterruption.None,
+            assistantSpeechInterruption(speaking.copy(voiceMode = false)),
         )
     }
 }

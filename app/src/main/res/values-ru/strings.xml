@@ -3791,6 +3791,7 @@
     <string name="assistant_session_close">Закрыть</string>
     <string name="assistant_session_start_listening">Начать прослушивание</string>
     <string name="assistant_session_stop_listening">Остановить и отправить</string>
+    <string name="assistant_session_stop_speaking">Остановить озвучивание</string>
     <string name="assistant_session_screen_context_ready">Контекст экрана готов</string>
     <string name="assistant_session_screen_thumbnail">Миниатюра текущего экрана</string>
     <string name="voice_settings_stop_phrases">Фразы остановки</string>

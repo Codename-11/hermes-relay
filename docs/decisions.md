@@ -2558,6 +2558,10 @@ boundary.
   surface first; Back from compact, hide, Stop, or cancel remains terminal,
   while the hidden session still observes the final `Closed` state and finishes
   without cancelling the completed turn.
+- A press on **Stop speaking** must not turn into **Start listening** if
+  playback ends mid-press. Compose can invoke the latest click handler on
+  release, so the assistant mic control guards against action changes during
+  the press.
 - Firmware WEB_SEARCH dispatch uses a separate transparent single-task Activity
   that accepts only `android.speech.action.WEB_SEARCH`, requires the protected
   `STATUS_BAR_SERVICE` caller permission and active Assistant role, ignores query

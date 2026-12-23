@@ -17,6 +17,9 @@ import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -56,6 +59,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -64,6 +68,13 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -412,13 +423,20 @@ private class HermesVoiceInteractionSession(
         }
     }
 
-    private fun handleMic() {
-        when (assistantMicAction(AssistantSessionState.snapshot.value.phase)) {
+    private fun handleMic(shown: AssistantMicAction) {
+        val action = assistantMicTapAction(
+            shown = shown,
+            currentPhase = AssistantSessionState.snapshot.value.phase,
+        )
+        when (action) {
             AssistantMicAction.Start -> activationId?.let {
                 AssistantSessionProtocol.startListening(service, it)
             }
             AssistantMicAction.Stop -> activationId?.let {
                 AssistantSessionProtocol.stopListening(service, it)
+            }
+            AssistantMicAction.Interrupt -> activationId?.let {
+                AssistantSessionProtocol.interruptSpeaking(service, it)
             }
             AssistantMicAction.Disabled -> Unit
         }
@@ -522,7 +540,7 @@ private fun AssistantSessionSurface(
     screenContext: AssistantScreenContextUi,
     onExpandedChange: (Boolean) -> Unit,
     onCancel: () -> Unit,
-    onMic: () -> Unit,
+    onMic: (AssistantMicAction) -> Unit,
     onRetry: () -> Unit,
     onOpenFullVoice: () -> Unit,
     onSurfaceBoundsChanged: (android.graphics.Rect) -> Unit,
@@ -597,7 +615,7 @@ private fun CompactAssistantSurface(
     screenContext: AssistantScreenContextUi,
     onExpand: () -> Unit,
     onCancel: () -> Unit,
-    onMic: () -> Unit,
+    onMic: (AssistantMicAction) -> Unit,
 ) {
     Row(
         modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
@@ -645,7 +663,7 @@ private fun ExpandedAssistantSurface(
     screenContext: AssistantScreenContextUi,
     onCollapse: () -> Unit,
     onCancel: () -> Unit,
-    onMic: () -> Unit,
+    onMic: (AssistantMicAction) -> Unit,
     onRetry: () -> Unit,
     onOpenFullVoice: () -> Unit,
 ) {
@@ -882,16 +900,40 @@ private fun AssistantCloseButton(
 }
 
 @Composable
-private fun AssistantMicButton(
+internal fun AssistantMicButton(
     phase: AssistantSessionPhase,
-    onClick: () -> Unit,
+    onClick: (AssistantMicAction) -> Unit,
 ) {
     val action = assistantMicAction(phase)
     val listening = action == AssistantMicAction.Stop
+    val stopIcon = listening || action == AssistantMicAction.Interrupt
+    val currentAction by rememberUpdatedState(action)
+    val interactionSource = remember(action) { MutableInteractionSource() }
     IconButton(
-        onClick = onClick,
+        onClick = { onClick(action) },
+        interactionSource = interactionSource,
         enabled = action != AssistantMicAction.Disabled,
         modifier = Modifier
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    val touchAction = currentAction
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        if (event.changes.none { it.pressed }) {
+                            if (currentAction != touchAction) {
+                                event.changes.forEach { it.consume() }
+                            }
+                            break
+                        }
+                    }
+                }
+            }
+            .onPreviewKeyEvent { event ->
+                event.type == KeyEventType.KeyDown &&
+                    event.key in ClickKeys &&
+                    event.nativeKeyEvent.repeatCount > 0
+            }
             .size(44.dp)
             .clip(CircleShape)
             .background(
@@ -900,16 +942,21 @@ private fun AssistantMicButton(
             ),
     ) {
         Icon(
-            imageVector = if (listening) Icons.Filled.Stop else Icons.Filled.Mic,
+            imageVector = if (stopIcon) Icons.Filled.Stop else Icons.Filled.Mic,
             contentDescription = stringResource(
-                if (listening) R.string.assistant_session_stop_listening
-                else R.string.assistant_session_start_listening
+                when (action) {
+                    AssistantMicAction.Stop -> R.string.assistant_session_stop_listening
+                    AssistantMicAction.Interrupt -> R.string.assistant_session_stop_speaking
+                    else -> R.string.assistant_session_start_listening
+                }
             ),
             tint = if (listening) MaterialTheme.colorScheme.onPrimary
             else MaterialTheme.colorScheme.onPrimaryContainer,
         )
     }
 }
+
+private val ClickKeys = setOf(Key.Enter, Key.NumPadEnter, Key.DirectionCenter, Key.Spacebar)
 
 @Composable
 private fun AssistantScreenContextIndicator(

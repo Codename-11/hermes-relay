@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 
 ## [Unreleased]
 
+### Fixed
+
+- In the system assistant window, tapping the mic while Hermes is speaking stops the reply and keeps the window open. The next tap starts listening.
+
 ## [Android 1.19.0] - 2026-10-20
 
 ### Added
