@@ -398,6 +398,10 @@ class GatewayChatClient(
     @Volatile
     private var readySignal: CompletableDeferred<Unit>? = null
 
+    // Bind the advertised dialect to this connection, never to a saved route.
+    @Volatile
+    private var authorityReady: CompletableDeferred<Unit>? = null
+
     private val rpcId = AtomicLong(1)
     /** Invalidates an older async prewarm when a newer session selection wins. */
     private val prewarmRequestGeneration = AtomicLong(0)
@@ -417,6 +421,12 @@ class GatewayChatClient(
     private val deferredServerRequests = mutableListOf<DeferredServerRequest>()
     private val lazyLiveSessions = ConcurrentHashMap.newKeySet<String>()
     private val readyLiveSessions = ConcurrentHashMap.newKeySet<String>()
+    /**
+     * Live sessions whose create/resume answered a gateway-owned canonical snapshot (`authority_epoch`). Their
+     * `prompt.submit` must carry a `submission_id`: the Hermes 1.0 gateway refuses a bare submit with
+     * `invalid_params`, while the older in-process contract forbids the key, so it is only sent to these.
+     */
+    private val gatewayOwnedLiveSessions = ConcurrentHashMap<String, Pair<CompletableDeferred<Unit>, String?>>()
     private val sessionReadyWaiters = ConcurrentHashMap<String, CompletableDeferred<Unit>>()
     private val sessionReadyFailures = ConcurrentHashMap<String, String>()
     private val _preparingSessionId = MutableStateFlow<String?>(null)
@@ -793,11 +803,17 @@ class GatewayChatClient(
                 val submittedText = (attachmentRefs + text)
                     .filter(String::isNotBlank)
                     .joinToString("\n\n")
+                // One id per user send: the gateway dedupes an exact retry of an admitted submission.
+                val submissionId = java.util.UUID.randomUUID().toString()
                 val submitted = rpc(
                     "prompt.submit",
                     buildJsonObject {
-                        put("session_id", liveSessionId ?: error("no live session"))
+                        val submitSessionId = liveSessionId ?: error("no live session")
+                        put("session_id", submitSessionId)
                         put("text", submittedText)
+                        if (gatewayOwnedLiveSessions[submitSessionId] == (readySignal to currentSessionProfile())) {
+                            put("submission_id", submissionId)
+                        }
                         if (truncateBeforeUserOrdinal != null || truncateBeforeRowId != null) {
                             put("confirm_truncate", true)
                         }
@@ -911,6 +927,7 @@ class GatewayChatClient(
         failSessionReadyWaiters("gateway session cleared")
         lazyLiveSessions.clear()
         readyLiveSessions.clear()
+        gatewayOwnedLiveSessions.clear()
         cancelledTurnDrain = null
         _serverTools.value = null
     }
@@ -1347,6 +1364,7 @@ class GatewayChatClient(
                 if (liveSessionId != null || storedSessionId != null) {
                     throw GatewayPreflightException("draft session state changed before model selection")
                 }
+                val connection = readySignal
                 val created = rpc(
                     "session.create",
                     buildJsonObject {
@@ -1370,6 +1388,7 @@ class GatewayChatClient(
                 liveSessionId = live
                 storedSessionId = stored
                 liveSessionProfile = requestedProfile
+                confirmGatewayOwnedSession(created, live, requestedProfile, connection)
                 if (cancelledTurnDrain?.storedSessionId != stored) cancelledTurnDrain = null
                 stored
             }
@@ -1400,8 +1419,10 @@ class GatewayChatClient(
                 throw GatewayRpcException("a gateway turn is already attached")
             }
             ensureConnected()
+            val connection = readySignal
 
             var response: JsonObject? = null
+            var activatedLiveId: String? = null
             var boundTurn: GatewayTurn? = null
             var claimedBackground: BackgroundTurn? = null
 
@@ -1434,6 +1455,7 @@ class GatewayChatClient(
                     },
                 )
                 response = activated.getOrNull()
+                if (response != null) activatedLiveId = preferredLiveId
                 if (response == null) {
                     if (activeTurn === boundTurn) activeTurn = null
                     boundTurn.discardDeferredEvents()
@@ -1501,6 +1523,9 @@ class GatewayChatClient(
             storedSessionId = storedId
             liveSessionProfile = requestedProfile
             updateCancelledDrainLiveSession(storedId, recoveredLiveId)
+            if (activatedLiveId == null || activatedLiveId == recoveredLiveId) {
+                confirmGatewayOwnedSession(response, recoveredLiveId, requestedProfile, connection)
+            }
             applySessionResultInfo(response)
 
             val inflight = (response["inflight"] as? JsonObject)?.let { value ->
@@ -3376,6 +3401,7 @@ class GatewayChatClient(
             storedSessionId == storedId &&
             liveSessionProfile == requestedProfile
         ) return
+        val connection = readySignal
         val resumed = rpc(
             "session.resume",
             buildJsonObject {
@@ -3402,12 +3428,15 @@ class GatewayChatClient(
         if (
             live != null &&
             activeTurn == null &&
+            currentSessionProfile() == requestedProfile &&
+            connection != null && readySignal === connection &&
             prewarmRequestGeneration.get() == requestGeneration
         ) {
             liveSessionId = live
             storedSessionId = storedId
             liveSessionProfile = requestedProfile
             updateCancelledDrainLiveSession(storedId, live)
+            confirmGatewayOwnedSession(result, live, requestedProfile, connection)
             // Paint the session's real model/provider/effort/etc NOW from the
             // resume result's embedded `info` (same shape session.info carries),
             // so a reopened session shows its ACTUAL model immediately instead of
@@ -3510,6 +3539,26 @@ class GatewayChatClient(
         _serverProject.value = null
         _serverTools.value = null
         (result["info"] as? JsonObject)?.let { applySessionInfo(it) }
+    }
+
+    /** A canonical result grants authority only to its exact session and socket profile. */
+    private fun confirmGatewayOwnedSession(
+        result: JsonObject,
+        liveId: String,
+        profile: String?,
+        connection: CompletableDeferred<Unit>?,
+    ) {
+        if (connection != null && readySignal === connection && currentSessionProfile() == profile &&
+            liveSessionProfile == profile && liveSessionId == liveId &&
+            result.stringField("session_id") == liveId
+        ) {
+            if (result.containsKey("authority_epoch")) {
+                gatewayOwnedLiveSessions[liveId] = connection to profile
+                lazyLiveSessions.remove(liveId)
+            } else {
+                gatewayOwnedLiveSessions.remove(liveId, connection to profile)
+            }
+        }
     }
 
     /**
@@ -3626,6 +3675,7 @@ class GatewayChatClient(
         turn: GatewayTurn,
     ) {
         val requestedProfile = currentSessionProfile()
+        val connection = readySignal
         if (requestedStoredId != null && requestedStoredId != storedSessionId) {
             cancelledTurnDrain = null
             settledTurnDrain = null
@@ -3667,6 +3717,7 @@ class GatewayChatClient(
                 storedSessionId = requestedStoredId
                 liveSessionProfile = requestedProfile
                 updateCancelledDrainLiveSession(requestedStoredId, live)
+                confirmGatewayOwnedSession(result, live, requestedProfile, connection)
                 applySessionResultInfo(result)
                 awaitSessionReadyIfRequired(live, result)
                 return
@@ -3681,7 +3732,10 @@ class GatewayChatClient(
             buildJsonObject {
                 put("cols", DEFAULT_COLS)
                 put("source", sessionSource)
-                if (!newSessionTitle.isNullOrBlank()) put("title", newSessionTitle)
+                // No `title` here: Hermes 1.0's titled session.create means "open the session with this title,
+                // or create it" (`chat -c NAME`), so a first-message title re-opened an older chat with the same
+                // title and continued it. Create untitled; Hermes generates the title after the first turn and the
+                // app shows its own placeholder (`newSessionTitle`) until the session list refreshes.
                 requestedProfile?.let { put("profile", it) }
                 // Only non-model draft settings may ride session.create. Model
                 // and provider always pass through confirmation-aware config.set
@@ -3701,6 +3755,7 @@ class GatewayChatClient(
         liveSessionId = live
         storedSessionId = stored
         liveSessionProfile = requestedProfile
+        confirmGatewayOwnedSession(created, live, requestedProfile, connection)
         if (cancelledTurnDrain?.storedSessionId != stored) cancelledTurnDrain = null
         if (settledTurnDrain?.storedSessionId != stored) settledTurnDrain = null
         turn.callbacks.onSessionId(stored)
@@ -3718,6 +3773,14 @@ class GatewayChatClient(
         sessionResult: JsonObject? = null,
     ) {
         sessionReadyFailures[liveId]?.let { throw GatewayPreflightException(it) }
+        // Hermes 1.0 gateway-owned sessions answer create/resume with a canonical snapshot (it carries
+        // `authority_epoch`). Their deferred agent build publishes no `session.info` ready edge; the gateway's
+        // admission queue holds prompt.submit until the agent exists. Waiting here would strand the first
+        // send for the whole readiness timeout, so submit straight away.
+        if (sessionResult?.containsKey("authority_epoch") == true) {
+            lazyLiveSessions.remove(liveId)
+            return
+        }
         val lazy = (sessionResult?.get("info") as? JsonObject)?.booleanField("lazy") == true
         if (lazy) lazyLiveSessions += liveId
         if (liveId !in lazyLiveSessions) return
@@ -4000,6 +4063,7 @@ class GatewayChatClient(
 
         if (type == "gateway.ready") {
             if (!ready.isCompleted) {
+                authorityReady = ready.takeIf { payload?.booleanField("session_authority") == true }
                 // Enqueue before releasing readiness: create/resume must never outrun this advertisement.
                 // No acknowledgement is needed; legacy gateways may return method-not-found.
                 webSocket?.send(buildJsonObject {
@@ -4421,6 +4485,7 @@ class GatewayChatClient(
         failSessionReadyWaiters("gateway connection lost")
         lazyLiveSessions.clear()
         readyLiveSessions.clear()
+        gatewayOwnedLiveSessions.clear()
         failChildWatches("Child watch disconnected from the gateway")
         val turn = activeTurn
         if (turn == null) {
@@ -4560,6 +4625,11 @@ class GatewayChatClient(
                             liveSessionId != preservedLiveId -> false
                         activated.isSuccess -> {
                             activated.getOrNull()?.let { result ->
+                                if (result.stringField("session_id") == preservedLiveId &&
+                                    runCatching { requireConfirmedSessionProfile(result, liveSessionProfile) }.isSuccess
+                                ) {
+                                    confirmGatewayOwnedSession(result, preservedLiveId, liveSessionProfile, ready)
+                                }
                                 // The start frame may have been lost on the old
                                 // socket. Exact running recovery is equivalent
                                 // proof of activity; Idle alone is not. A queued
@@ -4631,6 +4701,7 @@ class GatewayChatClient(
         failSessionReadyWaiters("gateway socket closed")
         lazyLiveSessions.clear()
         readyLiveSessions.clear()
+        gatewayOwnedLiveSessions.clear()
         attachMethodForSocket = null
         commandsCatalogCache = null
         _processCapability.value = GatewayProcessCapability.Unknown
@@ -4696,11 +4767,13 @@ class GatewayChatClient(
         val id = rpcId.getAndIncrement()
         val deferred = CompletableDeferred<JsonObject>()
         pendingRpcs[id] = deferred
+        val connection = readySignal
+        val sessionAuthority = connection != null && connection === authorityReady && socket === webSocket
         val frame = buildJsonObject {
             put("jsonrpc", "2.0")
             put("id", id)
             put("method", method)
-            put("params", params)
+            put("params", sessionCreateParams(method, params, sessionAuthority))
         }
         if (!socket.send(json.encodeToString(JsonObject.serializer(), frame))) {
             pendingRpcs.remove(id)
