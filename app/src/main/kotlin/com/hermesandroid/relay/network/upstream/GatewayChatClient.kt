@@ -417,6 +417,12 @@ class GatewayChatClient(
     private val deferredServerRequests = mutableListOf<DeferredServerRequest>()
     private val lazyLiveSessions = ConcurrentHashMap.newKeySet<String>()
     private val readyLiveSessions = ConcurrentHashMap.newKeySet<String>()
+    /**
+     * Live sessions whose create/resume answered a gateway-owned canonical snapshot (`authority_epoch`). Their
+     * `prompt.submit` must carry a `submission_id`: the Hermes 1.0 gateway refuses a bare submit with
+     * `invalid_params`, while the older in-process contract forbids the key, so it is only sent to these.
+     */
+    private val gatewayOwnedLiveSessions = ConcurrentHashMap.newKeySet<String>()
     private val sessionReadyWaiters = ConcurrentHashMap<String, CompletableDeferred<Unit>>()
     private val sessionReadyFailures = ConcurrentHashMap<String, String>()
     private val _preparingSessionId = MutableStateFlow<String?>(null)
@@ -793,11 +799,17 @@ class GatewayChatClient(
                 val submittedText = (attachmentRefs + text)
                     .filter(String::isNotBlank)
                     .joinToString("\n\n")
+                // One id per user send: the gateway dedupes an exact retry of an admitted submission.
+                val submissionId = java.util.UUID.randomUUID().toString()
                 val submitted = rpc(
                     "prompt.submit",
                     buildJsonObject {
-                        put("session_id", liveSessionId ?: error("no live session"))
+                        val submitSessionId = liveSessionId ?: error("no live session")
+                        put("session_id", submitSessionId)
                         put("text", submittedText)
+                        if (submitSessionId in gatewayOwnedLiveSessions) {
+                            put("submission_id", submissionId)
+                        }
                         if (truncateBeforeUserOrdinal != null || truncateBeforeRowId != null) {
                             put("confirm_truncate", true)
                         }
@@ -911,6 +923,7 @@ class GatewayChatClient(
         failSessionReadyWaiters("gateway session cleared")
         lazyLiveSessions.clear()
         readyLiveSessions.clear()
+        gatewayOwnedLiveSessions.clear()
         cancelledTurnDrain = null
         _serverTools.value = null
     }
@@ -3681,7 +3694,10 @@ class GatewayChatClient(
             buildJsonObject {
                 put("cols", DEFAULT_COLS)
                 put("source", sessionSource)
-                if (!newSessionTitle.isNullOrBlank()) put("title", newSessionTitle)
+                // No `title` here: Hermes 1.0's titled session.create means "open the session with this title,
+                // or create it" (`chat -c NAME`), so a first-message title re-opened an older chat with the same
+                // title and continued it. Create untitled; Hermes generates the title after the first turn and the
+                // app shows its own placeholder (`newSessionTitle`) until the session list refreshes.
                 requestedProfile?.let { put("profile", it) }
                 // Only non-model draft settings may ride session.create. Model
                 // and provider always pass through confirmation-aware config.set
@@ -3718,6 +3734,15 @@ class GatewayChatClient(
         sessionResult: JsonObject? = null,
     ) {
         sessionReadyFailures[liveId]?.let { throw GatewayPreflightException(it) }
+        // Hermes 1.0 gateway-owned sessions answer create/resume with a canonical snapshot (it carries
+        // `authority_epoch`). Their deferred agent build publishes no `session.info` ready edge; the gateway's
+        // admission queue holds prompt.submit until the agent exists. Waiting here would strand the first
+        // send for the whole readiness timeout, so submit straight away.
+        if (sessionResult?.containsKey("authority_epoch") == true) {
+            gatewayOwnedLiveSessions += liveId
+            lazyLiveSessions.remove(liveId)
+            return
+        }
         val lazy = (sessionResult?.get("info") as? JsonObject)?.booleanField("lazy") == true
         if (lazy) lazyLiveSessions += liveId
         if (liveId !in lazyLiveSessions) return
@@ -4421,6 +4446,7 @@ class GatewayChatClient(
         failSessionReadyWaiters("gateway connection lost")
         lazyLiveSessions.clear()
         readyLiveSessions.clear()
+        gatewayOwnedLiveSessions.clear()
         failChildWatches("Child watch disconnected from the gateway")
         val turn = activeTurn
         if (turn == null) {
@@ -4631,6 +4657,7 @@ class GatewayChatClient(
         failSessionReadyWaiters("gateway socket closed")
         lazyLiveSessions.clear()
         readyLiveSessions.clear()
+        gatewayOwnedLiveSessions.clear()
         attachMethodForSocket = null
         commandsCatalogCache = null
         _processCapability.value = GatewayProcessCapability.Unknown
