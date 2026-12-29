@@ -387,6 +387,17 @@ fun MessageBubble(
             }
         }
 
+        if (!isUser && !isSystem && showWorkingStatus) {
+            message.commentary.forEach { update ->
+                Text(
+                    text = update,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.widthIn(max = maxBubbleWidth).padding(bottom = 6.dp),
+                )
+            }
+        }
+
         // Thinking block (above the bubble, only for assistant messages)
         if (!isUser && showThinking && message.thinkingContent.isNotBlank()) {
             ThinkingBlock(

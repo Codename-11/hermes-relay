@@ -176,6 +176,7 @@ data class ChatMessage(
     val activityFailedCount: Int? = null,
     /** Read-only UI projection; never sent as model history or voice input. */
     val activityRecord: ChatActivityRecord? = null,
+    val commentary: List<String> = emptyList(),
 )
 
 data class MessageReaction(

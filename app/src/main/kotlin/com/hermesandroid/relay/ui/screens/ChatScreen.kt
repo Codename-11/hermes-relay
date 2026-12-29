@@ -3731,7 +3731,10 @@ fun ChatScreen(
                             // Skip empty bubbles (content stripped by annotation parser, no tool calls,
                             // no attachments). Attachments keep the bubble alive for inbound media;
                             // cards keep ask-card-only messages alive the same way.
+                            val hasCommentary = message.commentary.isNotEmpty() &&
+                                (!supervised || supervisedVisibility.showWorkingStatus)
                             if (message.content.isBlank() &&
+                                !hasCommentary &&
                                 message.toolCalls.isEmpty() &&
                                 message.attachments.isEmpty() &&
                                 message.cards.isEmpty() &&
@@ -3761,6 +3764,7 @@ fun ChatScreen(
                             val hasBackgroundTask = message.backgroundTask != null
                             val shouldRenderBubble =
                                 !hasBackgroundTask ||
+                                    hasCommentary ||
                                     message.content.isNotBlank() ||
                                     message.thinkingContent.isNotBlank() ||
                                     message.attachments.isNotEmpty() ||
