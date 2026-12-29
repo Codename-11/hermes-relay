@@ -4377,6 +4377,7 @@
     <string name="assistant_session_close">Close</string>
     <string name="assistant_session_start_listening">Start listening</string>
     <string name="assistant_session_stop_listening">Stop and submit</string>
+    <string name="assistant_session_stop_speaking">Stop speaking</string>
     <string name="assistant_session_screen_context_ready">Screen context ready</string>
     <string name="assistant_session_screen_thumbnail">Current screen thumbnail</string>
     <string name="voice_settings_stop_phrases">Stop phrases</string>

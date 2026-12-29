@@ -4054,6 +4054,7 @@
     <string name="assistant_session_close">閉じる</string>
     <string name="assistant_session_start_listening">音声入力を開始</string>
     <string name="assistant_session_stop_listening">停止して送信</string>
+    <string name="assistant_session_stop_speaking">読み上げを停止</string>
     <string name="assistant_session_screen_context_ready">画面コンテキストの準備完了</string>
     <string name="assistant_session_screen_thumbnail">現在の画面のサムネイル</string>
     <string name="voice_settings_stop_phrases">停止フレーズ</string>

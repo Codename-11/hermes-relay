@@ -6,6 +6,8 @@ import com.hermesandroid.relay.assistant.AssistantAppSessionState
 import com.hermesandroid.relay.assistant.AssistantSessionPhase
 import com.hermesandroid.relay.assistant.AssistantSessionProtocol
 import com.hermesandroid.relay.assistant.AssistantSessionSnapshot
+import com.hermesandroid.relay.assistant.AssistantSpeechInterruption
+import com.hermesandroid.relay.assistant.assistantSpeechInterruption
 import com.hermesandroid.relay.assistant.AssistantVoiceCommandCoordinator
 import com.hermesandroid.relay.audio.BargeInListener
 import com.hermesandroid.relay.audio.RealtimePcmPlayer
@@ -576,6 +578,15 @@ internal class HermesRuntimeBinder(
         val voice = runtime.voiceViewModel
         if (voice.uiState.value.voiceMode && voice.uiState.value.state == VoiceState.Listening) {
             voice.stopListening()
+        }
+    }
+
+    fun interruptAssistantSpeaking() {
+        val voice = runtime.voiceViewModel
+        when (assistantSpeechInterruption(voice.uiState.value)) {
+            AssistantSpeechInterruption.None -> Unit
+            AssistantSpeechInterruption.Interrupt -> voice.interruptSpeaking()
+            AssistantSpeechInterruption.PauseContinuous -> voice.pauseContinuousMode()
         }
     }
 

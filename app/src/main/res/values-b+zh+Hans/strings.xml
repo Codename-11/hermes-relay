@@ -3985,6 +3985,7 @@
     <string name="assistant_session_close">关闭</string>
     <string name="assistant_session_start_listening">开始聆听</string>
     <string name="assistant_session_stop_listening">停止并发送</string>
+    <string name="assistant_session_stop_speaking">停止朗读</string>
     <string name="assistant_session_screen_context_ready">屏幕上下文已就绪</string>
     <string name="assistant_session_screen_thumbnail">当前屏幕缩略图</string>
     <string name="voice_settings_stop_phrases">停止短语</string>
