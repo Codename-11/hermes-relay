@@ -1328,7 +1328,12 @@ class GatewayChatClient(
     suspend fun prepareModelSelectionSession(requestedStoredId: String?): Result<String> {
         if (requestedStoredId != null) {
             return if (prewarmAwait(requestedStoredId)) {
-                Result.success(requestedStoredId)
+                runCatching {
+                    val live = liveSessionId
+                        ?: throw GatewayPreflightException("gateway session is unavailable")
+                    awaitSessionReadyIfRequired(live)
+                    requestedStoredId
+                }
             } else {
                 Result.failure(GatewayPreflightException("gateway session is unavailable"))
             }
@@ -1342,6 +1347,7 @@ class GatewayChatClient(
                     liveSessionId != null && reusableStoredId != null &&
                     liveSessionProfile == requestedProfile
                 ) {
+                    awaitSessionReadyIfRequired(liveSessionId!!)
                     return@withLock reusableStoredId
                 }
                 if (liveSessionId != null || storedSessionId != null) {
@@ -1371,6 +1377,7 @@ class GatewayChatClient(
                 storedSessionId = stored
                 liveSessionProfile = requestedProfile
                 if (cancelledTurnDrain?.storedSessionId != stored) cancelledTurnDrain = null
+                awaitSessionReadyIfRequired(live, created)
                 stored
             }
         }
@@ -3408,6 +3415,12 @@ class GatewayChatClient(
             storedSessionId = storedId
             liveSessionProfile = requestedProfile
             updateCancelledDrainLiveSession(storedId, live)
+            // A cold resume acknowledges before its captured model runtime is
+            // attached. Model selection must wait for that build before its
+            // config.set, or the late old agent can overwrite an accepted pick.
+            if ((result["info"] as? JsonObject)?.booleanField("lazy") == true) {
+                lazyLiveSessions += live
+            }
             // Paint the session's real model/provider/effort/etc NOW from the
             // resume result's embedded `info` (same shape session.info carries),
             // so a reopened session shows its ACTUAL model immediately instead of

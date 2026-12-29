@@ -326,6 +326,30 @@ class FixtureTestCase(unittest.IsolatedAsyncioTestCase):
         ack = await ws.receive_json()
         self.assertTrue(ack["result"]["info"]["lazy"])
 
+    async def test_cold_resume_is_lazy_then_publishes_exact_session_readiness(self) -> None:
+        fixture, base_url = await self.start("cold_resume_readiness")
+        ws, _ = await self.connect(base_url)
+        await self.rpc(
+            ws,
+            1,
+            "session.resume",
+            {"session_id": fixture.scenario.stored_session_id, "omit_messages": True},
+        )
+        ack = (await ws.receive_json())["result"]
+        self.assertEqual(fixture.scenario.live_session_id, ack["session_id"])
+        self.assertEqual(fixture.scenario.stored_session_id, ack["stored_session_id"])
+        self.assertTrue(ack["info"]["lazy"])
+        self.assertEqual([], ack["messages"])
+        self.assertEqual(1, ack["message_count"])
+        frames = await self.frames_until(
+            ws,
+            lambda frame: frame.get("params", {}).get("type") == "session.info",
+        )
+        ready = frames[-1]["params"]
+        self.assertEqual(fixture.scenario.live_session_id, ready["session_id"])
+        self.assertIsNone(ready["payload"].get("lazy"))
+        await ws.close()
+
     async def test_child_activity_outlives_parent_before_completion_wake(self) -> None:
         fixture, base_url = await self.start("subagent_child_preview")
         ws, _ = await self.connect(base_url)
@@ -728,6 +752,10 @@ class ScenarioTestCase(unittest.TestCase):
         self.assertEqual(
             ("gateway.session_resume_durable", "gateway.session_activate_live"),
             load_scenario("initial_history_bind").contract_requirements,
+        )
+        self.assertEqual(
+            ("gateway.session_resume_durable",),
+            load_scenario("cold_resume_readiness").contract_requirements,
         )
         self.assertEqual(
             (
